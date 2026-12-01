@@ -318,3 +318,17 @@ static BOOL HasSignature(id receiver, NSString *name, NSString *result, NSArray<
 
 - (void)dealloc { [self close]; }
 @end
+
+@interface NSObject (RLCLLocationBackgroundAccess)
+- (void)setAllowsBackgroundLocationUpdates:(BOOL)allows;
+@end
+
+BOOL RLTrySetAllowsBackgroundLocationUpdates(id locationManager, BOOL enabled) {
+    if (!locationManager) return NO;
+    @try {
+        [locationManager setAllowsBackgroundLocationUpdates:enabled];
+        return YES;
+    } @catch (NSException *exception) {
+        return NO;
+    }
+}

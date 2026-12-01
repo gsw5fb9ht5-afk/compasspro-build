@@ -47,6 +47,8 @@ jobs:
             echo "ERROR: CompassProV3.app not found!"
             exit 1
           fi
+          plutil -p "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP_PATH/Info.plist" | grep -q "location"
           mkdir -p build/ipa_stage/Payload build/out
           cp -R "$APP_PATH" build/ipa_stage/Payload/CompassProV3.app
           cd build/ipa_stage

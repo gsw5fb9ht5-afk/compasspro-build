@@ -17,4 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)close;
 @end
 
+/// Safely toggles `CLLocationManager.allowsBackgroundLocationUpdates` inside `@try/@catch`
+/// so container wrappers (e.g., LiveContainer without `location` background mode) do not crash.
+FOUNDATION_EXPORT BOOL RLTrySetAllowsBackgroundLocationUpdates(id locationManager, BOOL enabled);
+
 NS_ASSUME_NONNULL_END

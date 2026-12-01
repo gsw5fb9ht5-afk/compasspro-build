@@ -63,6 +63,11 @@ public final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    private static var hasLocationBackgroundMode: Bool {
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+        return modes.contains("location")
+    }
+
     private static var monotonicNow: TimeInterval {
         ProcessInfo.processInfo.systemUptime
     }
@@ -115,7 +120,9 @@ public final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
             return
         }
         startBackgroundActivitySessionIfAvailable()
-        locationManager.allowsBackgroundLocationUpdates = true
+        if Self.hasLocationBackgroundMode {
+            _ = RLTrySetAllowsBackgroundLocationUpdates(locationManager, true)
+        }
         locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.showsBackgroundLocationIndicator = showsBackgroundIndicator
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
@@ -180,7 +187,7 @@ public final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
         stopWatchdog()
 
         locationManager.stopUpdatingLocation()
-        locationManager.allowsBackgroundLocationUpdates = false
+        _ = RLTrySetAllowsBackgroundLocationUpdates(locationManager, false)
         locationManager.showsBackgroundLocationIndicator = false
 
         invalidateBackgroundActivitySession()
@@ -233,7 +240,9 @@ public final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
             invalidateBackgroundActivitySession()
             let status = locationManager.authorizationStatus
             if status == .authorizedAlways || status == .authorizedWhenInUse {
-                locationManager.allowsBackgroundLocationUpdates = true
+                if Self.hasLocationBackgroundMode {
+                    _ = RLTrySetAllowsBackgroundLocationUpdates(locationManager, true)
+                }
                 locationManager.pausesLocationUpdatesAutomatically = false
                 locationManager.showsBackgroundLocationIndicator = false
                 locationManager.startUpdatingLocation()
@@ -285,7 +294,9 @@ public final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = kCLDistanceFilterNone
         locationManager.activityType = .otherNavigation
-        locationManager.allowsBackgroundLocationUpdates = true
+        if Self.hasLocationBackgroundMode {
+            _ = RLTrySetAllowsBackgroundLocationUpdates(locationManager, true)
+        }
         locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.showsBackgroundLocationIndicator = showsBackgroundIndicator
         if !isLocationUpdating {
