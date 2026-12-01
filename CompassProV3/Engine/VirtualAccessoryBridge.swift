@@ -291,7 +291,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
             isoCountryCode: isoCountryCode
         )
 
-        let wasFixedRunning = (activeMode == .fixed && snapshot.isRunning && session?.isTrajectoryWaitingForLock() == false)
+        let wasSessionAlive = snapshot.isRunning && (session != nil)
 
         activeMode = .fixed
         activeTargetCoordinate = coordinate
@@ -315,11 +315,12 @@ public final class VirtualAccessoryBridge: ObservableObject {
             )
         )
 
-        // If already running in Fixed mode, update target live without tearing down iAP2 link!
-        if let activeSession = session, wasFixedRunning {
+        // Giữ nguyên phiên iAP2 đang chạy (kể cả khi chuyển từ Lộ trình sang Điểm đơn) để không tụt về GPS thật!
+        if let activeSession = session, wasSessionAlive {
             resetDeadReckoningTracker()
             isAccessoryLocationConfirmed = false
             needsLocationServiceRefresh = false
+            activeSession.replaceTrajectoryDriver(nil)
             activeSession.locationBox.set(nmeaTarget)
             activeSession.notifyLocationUpdated(resetKalman: true, burstSeconds: 12.0)
             keepAlive.pulseLocationSubscription()
@@ -388,12 +389,23 @@ public final class VirtualAccessoryBridge: ObservableObject {
             routeEngine.isPaused = false
             routeEngine.currentCoordinate = initialCoord
 
-            self.launchSession(
-                mode: .route,
-                initialTarget: nmeaInitial,
-                trajectoryDriver: driver,
-                signer: signer
-            )
+            // Nếu đã có phiên iAP2 đang chạy (vd chuyển từ Điểm đơn -> Lộ trình), KHÔNG dừng phiên!
+            // Thay thế driver trực tiếp để tránh tụt về GPS thật rồi mới nhảy lại.
+            if let activeSession = self.session, self.snapshot.isRunning {
+                activeSession.locationBox.set(nmeaInitial)
+                activeSession.replaceTrajectoryDriver(driver)
+                activeSession.triggerFastBurst(seconds: 12.0)
+                if driver.isWaitingForLock() {
+                    self.scheduleRouteStartUnlockAssist()
+                }
+            } else {
+                self.launchSession(
+                    mode: .route,
+                    initialTarget: nmeaInitial,
+                    trajectoryDriver: driver,
+                    signer: signer
+                )
+            }
             self.bindRouteEngineLiveControls(routeEngine)
             self.updateDistanceWarningBanner(to: initialCoord)
         }
@@ -536,7 +548,11 @@ public final class VirtualAccessoryBridge: ObservableObject {
     public func openLocationServicesSettings() {
         let candidates = [
             "prefs:root=Privacy&path=LOCATION",
+            "prefs:root=Privacy&path=LOCATION/LOCAT",
+            "App-Prefs:Privacy&path=LOCATION",
             "App-Prefs:root=Privacy&path=LOCATION",
+            "prefs:root=LOCATION_SERVICES",
+            "prefs:root=Privacy",
             UIApplication.openSettingsURLString,
         ]
         openFirstSupportedURL(candidates)
@@ -602,7 +618,10 @@ public final class VirtualAccessoryBridge: ObservableObject {
             self?.session?.setTrajectorySpeed(mps)
         }
         engine.onLiveLoopModeChanged = { [weak self] mode in
-            self?.session?.setTrajectoryLoopMode(mode)
+            // Không bật .loop sớm trên driver cũ chưa có chặng đóng vòng; chờ onLiveRouteRebuilt thay driver đầy đủ.
+            if mode != .loop {
+                self?.session?.setTrajectoryLoopMode(mode)
+            }
         }
         engine.onLiveRouteRebuilt = { [weak self, weak engine] in
             guard let self, let engine,

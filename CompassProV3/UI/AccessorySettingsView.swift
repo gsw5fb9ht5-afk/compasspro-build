@@ -242,10 +242,16 @@ public struct AccessorySettingsView: View {
                     Text(preset.title).tag(preset)
                 }
             }
+
+            Button {
+                UIPasteboard.general.string = "prefs:root=Privacy&path=LOCATION"
+            } label: {
+                Label("Sao chép link Dịch vụ định vị (cho Phím tắt)", systemImage: "link")
+            }
         } header: {
             Text("Tối ưu chống phát hiện & Giữ nền")
         } footer: {
-            Text("PiP Làm mới GPS tạo cửa sổ nổi hướng dẫn bật/tắt Dịch vụ định vị giúp xóa cache locationd trong tích tắc.")
+            Text("PiP Làm mới GPS tạo cửa sổ nổi hướng dẫn bật/tắt Dịch vụ định vị. Trên iOS 18–27, Apple hạn chế app bên thứ ba tự nhảy sâu vào mục Dịch vụ định vị; bạn có thể tạo Phím tắt (Shortcuts) mở link vừa sao chép để bật tắt trong 1 chạm.")
         }
     }
 

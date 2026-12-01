@@ -157,13 +157,13 @@ public final class AccessoryLocationSession {
         activeTrajectoryDriver()?.stateSnapshot()
     }
 
-    public func replaceTrajectoryDriver(_ newDriver: TrajectoryDriver) {
+    public func replaceTrajectoryDriver(_ newDriver: TrajectoryDriver?) {
         stateLock.lock()
         trajectoryDriver = newDriver
         let sock = activeSocket
         stateLock.unlock()
         sock?.nudge()
-        emitEvent("trajectory_driver_rebuilt")
+        emitEvent(newDriver == nil ? "trajectory_driver_cleared" : "trajectory_driver_rebuilt")
     }
 
     /// Returns the live expected target coordinate (moving trajectory/joystick point when active,
