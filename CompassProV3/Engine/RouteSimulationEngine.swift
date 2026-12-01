@@ -23,6 +23,25 @@ public struct RouteSegmentInfo: Identifiable, Equatable {
     public var estimatedSeconds: TimeInterval {
         distanceMeters / speedMps
     }
+
+    public static func == (lhs: RouteSegmentInfo, rhs: RouteSegmentInfo) -> Bool {
+        guard lhs.id == rhs.id,
+              lhs.title == rhs.title,
+              lhs.phase == rhs.phase,
+              abs(lhs.distanceMeters - rhs.distanceMeters) < 1e-4,
+              abs(lhs.speedKmh - rhs.speedKmh) < 1e-4,
+              lhs.isOverridden == rhs.isOverridden,
+              lhs.path.count == rhs.path.count else {
+            return false
+        }
+        for i in 0..<lhs.path.count {
+            if abs(lhs.path[i].latitude - rhs.path[i].latitude) > 1e-7
+                || abs(lhs.path[i].longitude - rhs.path[i].longitude) > 1e-7 {
+                return false
+            }
+        }
+        return true
+    }
 }
 
 // MARK: - Route Simulation Engine (Lead-In + Multi-Segment + Seamless Loop)

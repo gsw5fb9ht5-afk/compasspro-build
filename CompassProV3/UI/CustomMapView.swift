@@ -259,11 +259,18 @@ public struct CustomMapView: UIViewRepresentable {
         if oldStatic.count != desired.count {
             needsStaticRebuild = true
         } else {
-            needsStaticRebuild = zip(oldStatic, desired).contains { a, b in
-                abs(a.coordinate.latitude - b.coordinate.latitude) > 1e-6
+            var changed = false
+            for idx in 0..<oldStatic.count {
+                let a = oldStatic[idx]
+                let b = desired[idx]
+                if abs(a.coordinate.latitude - b.coordinate.latitude) > 1e-6
                     || abs(a.coordinate.longitude - b.coordinate.longitude) > 1e-6
-                    || type(of: a) != type(of: b)
+                    || ObjectIdentifier(type(of: a)) != ObjectIdentifier(type(of: b)) {
+                    changed = true
+                    break
+                }
             }
+            needsStaticRebuild = changed
         }
 
         if needsStaticRebuild {

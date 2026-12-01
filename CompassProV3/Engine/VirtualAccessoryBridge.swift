@@ -1052,13 +1052,13 @@ public final class VirtualAccessoryBridge: ObservableObject {
             }
 
             try? await Task.sleep(nanoseconds: 2_500_000_000)
-            guard !Task.isCancelled, let self, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
+            guard !Task.isCancelled, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
             if self.isAccessoryLocationConfirmed { return }
             self.session?.triggerFastBurst(seconds: 20.0)
             self.keepAlive.nudgeLocationSubscription()
 
             try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled, let self, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
+            guard !Task.isCancelled, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
             if self.isAccessoryLocationConfirmed { return }
             if self.snapshot.activeSentences.isEmpty {
                 self.session?.requestLinkReconnect(reason: "post_refresh_sub_timeout")
@@ -1066,7 +1066,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
             }
 
             try? await Task.sleep(nanoseconds: 4_500_000_000)
-            guard !Task.isCancelled, let self, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
+            guard !Task.isCancelled, self.snapshot.isRunning, self.isLocationRefreshGuideActive else { return }
             if self.isAccessoryLocationConfirmed { return }
             self.locationRefreshRetryCount += 1
             self.locationRefreshSawDisabled = false
