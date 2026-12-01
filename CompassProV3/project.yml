@@ -1,0 +1,53 @@
+name: CompassProV3
+options:
+  bundleIdPrefix: com.compasspro.v3
+  developmentLanguage: vi
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+  generateEmptyDirectories: false
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CLANG_ENABLE_MODULES: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+
+targets:
+  CompassProV3:
+    type: application
+    platform: iOS
+    sources:
+      - path: Core
+      - path: Engine
+      - path: UI
+      - path: Resources
+        excludes:
+          - "MFi"
+          - "MFi/**"
+          - "Info.plist"
+      - path: Resources/MFi
+        buildPhase: resources
+        type: folder
+    info:
+      path: Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.compasspro.v3.ios
+        PRODUCT_NAME: CompassProV3
+        SWIFT_OBJC_BRIDGING_HEADER: Core/ObjC/CompassProV3-Bridging-Header.h
+        INFOPLIST_FILE: Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    dependencies:
+      - sdk: Security.framework
+      - sdk: MapKit.framework
+      - sdk: CoreLocation.framework
+      - sdk: AVFoundation.framework
+      - sdk: AVKit.framework
+      - sdk: UniformTypeIdentifiers.framework

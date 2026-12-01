@@ -1,0 +1,397 @@
+import CoreLocation
+import MapKit
+import SwiftUI
+import UIKit
+
+// MARK: - Custom MKAnnotations & Styled Polylines
+
+public final class WaypointAnnotation: NSObject, MKAnnotation {
+    public let index: Int
+    public let totalCount: Int
+    public dynamic var coordinate: CLLocationCoordinate2D
+
+    public var title: String? {
+        if index == 1 { return "Điểm 1 (Bắt đầu)" }
+        if index == totalCount && totalCount > 1 { return "Điểm \(index) (Đích)" }
+        return "Điểm \(index)"
+    }
+
+    public init(index: Int, totalCount: Int, coordinate: CLLocationCoordinate2D) {
+        self.index = index
+        self.totalCount = totalCount
+        self.coordinate = coordinate
+        super.init()
+    }
+}
+
+public final class PreviewPinAnnotation: NSObject, MKAnnotation {
+    public dynamic var coordinate: CLLocationCoordinate2D
+    public var title: String? { "Vị trí xem trước" }
+
+    public init(coordinate: CLLocationCoordinate2D) {
+        self.coordinate = coordinate
+        super.init()
+    }
+}
+
+public final class ActiveTargetAnnotation: NSObject, MKAnnotation {
+    public dynamic var coordinate: CLLocationCoordinate2D
+    public let isConfirmed: Bool
+    public var title: String? { isConfirmed ? "GPS Ảo (Đã khóa)" : "GPS Ảo (Đang khóa...)" }
+
+    public init(coordinate: CLLocationCoordinate2D, isConfirmed: Bool) {
+        self.coordinate = coordinate
+        self.isConfirmed = isConfirmed
+        super.init()
+    }
+}
+
+public final class MovingVehicleAnnotation: NSObject, MKAnnotation {
+    public dynamic var coordinate: CLLocationCoordinate2D
+    public var title: String? { "Vị trí mô phỏng" }
+
+    public init(coordinate: CLLocationCoordinate2D) {
+        self.coordinate = coordinate
+        super.init()
+    }
+}
+
+public final class StartAnchorAnnotation: NSObject, MKAnnotation {
+    public dynamic var coordinate: CLLocationCoordinate2D
+    public var title: String? { "Xuất phát (Hiện tại)" }
+
+    public init(coordinate: CLLocationCoordinate2D) {
+        self.coordinate = coordinate
+        super.init()
+    }
+}
+
+public final class StyledRoutePolyline: MKPolyline {
+    public enum Kind {
+        case leadIn
+        case main
+        case loopClosing
+    }
+
+    public var kind: Kind = .main
+
+    public static func make(coordinates: [CLLocationCoordinate2D], kind: Kind) -> StyledRoutePolyline {
+        var mutable = coordinates
+        let line = StyledRoutePolyline(coordinates: &mutable, count: mutable.count)
+        line.kind = kind
+        return line
+    }
+}
+
+// MARK: - SwiftUI Map View
+
+public struct CustomMapView: UIViewRepresentable {
+    @Binding public var focusCoordinate: CLLocationCoordinate2D?
+    @Binding public var zoomTrigger: UUID
+
+    public var mode: LocationControlMode
+    public var previewPinCoordinate: CLLocationCoordinate2D?
+    public var activeFixedCoordinate: CLLocationCoordinate2D?
+    public var isAccessoryConfirmed: Bool
+
+    public var startAnchorCoordinate: CLLocationCoordinate2D?
+    public var waypoints: [CLLocationCoordinate2D]
+    public var leadInPath: [CLLocationCoordinate2D]
+    public var mainSegmentPaths: [[CLLocationCoordinate2D]]
+    public var loopClosingPath: [CLLocationCoordinate2D]
+    public var movingVehicleCoordinate: CLLocationCoordinate2D?
+    public var initialFallbackCoordinate: CLLocationCoordinate2D?
+
+    public var onMapTap: (CLLocationCoordinate2D) -> Void
+
+    public init(
+        focusCoordinate: Binding<CLLocationCoordinate2D?>,
+        zoomTrigger: Binding<UUID>,
+        mode: LocationControlMode,
+        previewPinCoordinate: CLLocationCoordinate2D?,
+        activeFixedCoordinate: CLLocationCoordinate2D?,
+        isAccessoryConfirmed: Bool,
+        startAnchorCoordinate: CLLocationCoordinate2D?,
+        waypoints: [CLLocationCoordinate2D],
+        leadInPath: [CLLocationCoordinate2D],
+        mainSegmentPaths: [[CLLocationCoordinate2D]],
+        loopClosingPath: [CLLocationCoordinate2D],
+        movingVehicleCoordinate: CLLocationCoordinate2D?,
+        initialFallbackCoordinate: CLLocationCoordinate2D?,
+        onMapTap: @escaping (CLLocationCoordinate2D) -> Void
+    ) {
+        self._focusCoordinate = focusCoordinate
+        self._zoomTrigger = zoomTrigger
+        self.mode = mode
+        self.previewPinCoordinate = previewPinCoordinate
+        self.activeFixedCoordinate = activeFixedCoordinate
+        self.isAccessoryConfirmed = isAccessoryConfirmed
+        self.startAnchorCoordinate = startAnchorCoordinate
+        self.waypoints = waypoints
+        self.leadInPath = leadInPath
+        self.mainSegmentPaths = mainSegmentPaths
+        self.loopClosingPath = loopClosingPath
+        self.movingVehicleCoordinate = movingVehicleCoordinate
+        self.initialFallbackCoordinate = initialFallbackCoordinate
+        self.onMapTap = onMapTap
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    public func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView(frame: .zero)
+        map.delegate = context.coordinator
+        map.showsUserLocation = true
+        map.showsCompass = true
+        map.showsScale = true
+        map.mapType = .standard
+
+        // Zoom fast to cached/initial coordinate if available so map never opens stuck at ocean (0,0)
+        if let initial = initialFallbackCoordinate, CLLocationCoordinate2DIsValid(initial) {
+            let region = MKCoordinateRegion(
+                center: initial,
+                latitudinalMeters: 1500,
+                longitudinalMeters: 1500
+            )
+            map.setRegion(region, animated: false)
+            context.coordinator.didPerformInitialZoom = true
+        }
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
+        map.addGestureRecognizer(tap)
+        return map
+    }
+
+    public func updateUIView(_ mapView: MKMapView, context: Context) {
+        context.coordinator.parent = self
+
+        // Handle explicit focus or zoom triggers
+        if context.coordinator.lastZoomTrigger != zoomTrigger {
+            context.coordinator.lastZoomTrigger = zoomTrigger
+            if let target = focusCoordinate ?? movingVehicleCoordinate ?? activeFixedCoordinate ?? mapView.userLocation.location?.coordinate {
+                let currentSpan = mapView.region.span
+                let targetSpan = (currentSpan.latitudeDelta > 0.05 || currentSpan.latitudeDelta == 0)
+                    ? MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+                    : currentSpan
+                let region = MKCoordinateRegion(center: target, span: targetSpan)
+                mapView.setRegion(region, animated: true)
+            }
+        }
+
+        syncOverlays(in: mapView, coordinator: context.coordinator)
+        syncAnnotations(in: mapView)
+    }
+
+    private func syncOverlays(in mapView: MKMapView, coordinator: Coordinator) {
+        let signature = computeOverlaySignature()
+        guard coordinator.lastOverlaySignature != signature else { return }
+        coordinator.lastOverlaySignature = signature
+
+        let existing = mapView.overlays
+        if !existing.isEmpty {
+            mapView.removeOverlays(existing)
+        }
+
+        var toAdd: [StyledRoutePolyline] = []
+        if leadInPath.count >= 2 {
+            toAdd.append(StyledRoutePolyline.make(coordinates: leadInPath, kind: .leadIn))
+        }
+        for path in mainSegmentPaths where path.count >= 2 {
+            toAdd.append(StyledRoutePolyline.make(coordinates: path, kind: .main))
+        }
+        if loopClosingPath.count >= 2 {
+            toAdd.append(StyledRoutePolyline.make(coordinates: loopClosingPath, kind: .loopClosing))
+        }
+        if !toAdd.isEmpty {
+            mapView.addOverlays(toAdd)
+        }
+    }
+
+    private func computeOverlaySignature() -> String {
+        func sig(_ pts: [CLLocationCoordinate2D]) -> String {
+            guard let f = pts.first, let l = pts.last else { return "0" }
+            return String(format: "%d:%.5f,%.5f-%.5f,%.5f", pts.count, f.latitude, f.longitude, l.latitude, l.longitude)
+        }
+        let mainSig = mainSegmentPaths.map(sig).joined(separator: "|")
+        return "\(sig(leadInPath))#\(mainSig)#\(sig(loopClosingPath))"
+    }
+
+    private func syncAnnotations(in mapView: MKMapView) {
+        // Keep vehicle annotation smooth when already present
+        if let vehicleCoord = movingVehicleCoordinate {
+            if let existingVehicle = mapView.annotations.compactMap({ $0 as? MovingVehicleAnnotation }).first {
+                existingVehicle.coordinate = vehicleCoord
+            } else {
+                mapView.addAnnotation(MovingVehicleAnnotation(coordinate: vehicleCoord))
+            }
+        } else {
+            let oldVehicles = mapView.annotations.compactMap { $0 as? MovingVehicleAnnotation }
+            if !oldVehicles.isEmpty { mapView.removeAnnotations(oldVehicles) }
+        }
+
+        // Static annotations rebuilt only when signature changes
+        let oldStatic = mapView.annotations.filter {
+            $0 is WaypointAnnotation || $0 is PreviewPinAnnotation || $0 is ActiveTargetAnnotation || $0 is StartAnchorAnnotation
+        }
+
+        var desired: [MKAnnotation] = []
+        if mode == .fixed {
+            if let previewPinCoordinate {
+                desired.append(PreviewPinAnnotation(coordinate: previewPinCoordinate))
+            }
+            if let activeFixedCoordinate {
+                desired.append(ActiveTargetAnnotation(coordinate: activeFixedCoordinate, isConfirmed: isAccessoryConfirmed))
+            }
+        } else if mode == .route {
+            if let startAnchor = startAnchorCoordinate, !leadInPath.isEmpty {
+                desired.append(StartAnchorAnnotation(coordinate: startAnchor))
+            }
+            for (idx, wp) in waypoints.enumerated() {
+                desired.append(WaypointAnnotation(index: idx + 1, totalCount: waypoints.count, coordinate: wp))
+            }
+        }
+
+        // Compare count/coords cheaply to avoid annotation flickering every NMEA tick
+        let needsStaticRebuild: Bool
+        if oldStatic.count != desired.count {
+            needsStaticRebuild = true
+        } else {
+            needsStaticRebuild = zip(oldStatic, desired).contains { a, b in
+                abs(a.coordinate.latitude - b.coordinate.latitude) > 1e-6
+                    || abs(a.coordinate.longitude - b.coordinate.longitude) > 1e-6
+                    || type(of: a) != type(of: b)
+            }
+        }
+
+        if needsStaticRebuild {
+            if !oldStatic.isEmpty { mapView.removeAnnotations(oldStatic) }
+            if !desired.isEmpty { mapView.addAnnotations(desired) }
+        }
+    }
+
+    // MARK: - Coordinator
+
+    public final class Coordinator: NSObject, MKMapViewDelegate {
+        public var parent: CustomMapView
+        public var lastZoomTrigger = UUID()
+        public var lastOverlaySignature = ""
+        public var didPerformInitialZoom = false
+
+        public init(parent: CustomMapView) {
+            self.parent = parent
+        }
+
+        @objc public func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended, let mapView = gesture.view as? MKMapView else { return }
+            let point = gesture.location(in: mapView)
+            let coord = mapView.convert(point, toCoordinateFrom: mapView)
+            guard CLLocationCoordinate2DIsValid(coord) else { return }
+            parent.onMapTap(coord)
+        }
+
+        public func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+            guard !didPerformInitialZoom, let loc = userLocation.location else { return }
+            didPerformInitialZoom = true
+            let region = MKCoordinateRegion(
+                center: loc.coordinate,
+                latitudinalMeters: 1200,
+                longitudinalMeters: 1200
+            )
+            mapView.setRegion(region, animated: true)
+        }
+
+        public func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            guard let poly = overlay as? StyledRoutePolyline else {
+                return MKOverlayRenderer(overlay: overlay)
+            }
+            let renderer = MKPolylineRenderer(polyline: poly)
+            switch poly.kind {
+            case .leadIn:
+                renderer.strokeColor = .systemTeal
+                renderer.lineWidth = 4.2
+                renderer.lineDashPattern = [7, 5]
+            case .main:
+                renderer.strokeColor = .systemBlue
+                renderer.lineWidth = 5.0
+            case .loopClosing:
+                renderer.strokeColor = .systemPurple
+                renderer.lineWidth = 4.2
+                renderer.lineDashPattern = [8, 6]
+            }
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            return renderer
+        }
+
+        public func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if annotation is MKUserLocation { return nil }
+
+            if let wp = annotation as? WaypointAnnotation {
+                let id = "WaypointPin"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: wp, reuseIdentifier: id)
+                view.annotation = wp
+                view.glyphText = "\(wp.index)"
+                view.canShowCallout = true
+                if wp.index == 1 {
+                    view.markerTintColor = .systemGreen
+                } else if wp.index == wp.totalCount && wp.totalCount > 1 {
+                    view.markerTintColor = .systemRed
+                } else {
+                    view.markerTintColor = .systemBlue
+                }
+                return view
+            }
+
+            if annotation is PreviewPinAnnotation {
+                let id = "PreviewPin"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = annotation
+                view.markerTintColor = .systemOrange
+                view.glyphImage = UIImage(systemName: "mappin")
+                view.animatesWhenAdded = true
+                view.canShowCallout = true
+                return view
+            }
+
+            if let active = annotation as? ActiveTargetAnnotation {
+                let id = "ActiveTargetPin"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: active, reuseIdentifier: id)
+                view.annotation = active
+                view.markerTintColor = active.isConfirmed ? .systemGreen : .systemIndigo
+                view.glyphImage = UIImage(systemName: active.isConfirmed ? "checkmark.seal.fill" : "antenna.radiowaves.left.and.right")
+                view.canShowCallout = true
+                return view
+            }
+
+            if annotation is MovingVehicleAnnotation {
+                let id = "MovingVehicle"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = annotation
+                view.markerTintColor = .systemCyan
+                view.glyphImage = UIImage(systemName: "location.north.fill")
+                view.displayPriority = .required
+                return view
+            }
+
+            if annotation is StartAnchorAnnotation {
+                let id = "StartAnchor"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = annotation
+                view.markerTintColor = .systemTeal
+                view.glyphImage = UIImage(systemName: "figure.walk.circle.fill")
+                view.canShowCallout = true
+                return view
+            }
+
+            return nil
+        }
+    }
+}
