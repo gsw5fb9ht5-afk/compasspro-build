@@ -117,6 +117,7 @@ public struct LocSimView: View {
                 mainSegmentPaths: routeEngine.mainSegmentPaths,
                 loopClosingPath: routeEngine.loopClosingPath,
                 movingVehicleCoordinate: (bridge.isSessionRunning && bridge.activeMode == .route) ? (routeEngine.currentCoordinate ?? bridge.activeTargetCoordinate) : nil,
+                transportPreset: routeEngine.transportPreset,
                 initialFallbackCoordinate: initialMapCoordinate,
                 onMapTap: handleMapTap
             )
@@ -165,6 +166,11 @@ public struct LocSimView: View {
             if newMode == .route {
                 previewPinCoordinate = nil
                 routeEngine.updateStartAnchorIfIdle(bridge.currentEffectiveCoordinate)
+            }
+        }
+        .onReceive(bridge.$latestRealCoordinate) { newReal in
+            if mode == .route && !routeEngine.isRunning {
+                routeEngine.updateStartAnchorIfIdle(bridge.currentEffectiveCoordinate ?? newReal)
             }
         }
         .sheet(isPresented: $showBookmarksSheet) {
@@ -253,7 +259,7 @@ public struct LocSimView: View {
             return 24
         } else {
             if isRouteCardMinimized { return 125 }
-            return 285
+            return 330
         }
     }
 
@@ -641,6 +647,32 @@ public struct LocSimView: View {
             }
 
             if !isRouteCardMinimized {
+                // Vehicle / Transport Picker (Đi bộ / Chạy bộ / Xe đạp / Ô tô - Xe máy)
+                HStack(spacing: 6) {
+                    ForEach(RouteTransportPreset.allCases) { preset in
+                        let isSelected = (routeEngine.transportPreset == preset)
+                        Button {
+                            routeEngine.selectTransportPreset(preset)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: preset.systemImage)
+                                    .font(.caption)
+                                Text(preset.title)
+                                    .font(.caption2.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? Color.accentColor : Color.secondary.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 8)
+                            )
+                            .foregroundColor(isSelected ? .white : .primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
                 // Global Speed Slider + Per-Segment Sheet Trigger
                 HStack(spacing: 8) {
                     Image(systemName: "speedometer")

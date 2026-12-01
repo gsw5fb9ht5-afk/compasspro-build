@@ -48,20 +48,24 @@ public final class ActiveTargetAnnotation: NSObject, MKAnnotation {
 
 public final class MovingVehicleAnnotation: NSObject, MKAnnotation {
     public dynamic var coordinate: CLLocationCoordinate2D
+    public let iconName: String
     public var title: String? { "Vị trí mô phỏng" }
 
-    public init(coordinate: CLLocationCoordinate2D) {
+    public init(coordinate: CLLocationCoordinate2D, iconName: String = "car.fill") {
         self.coordinate = coordinate
+        self.iconName = iconName
         super.init()
     }
 }
 
 public final class StartAnchorAnnotation: NSObject, MKAnnotation {
     public dynamic var coordinate: CLLocationCoordinate2D
+    public let iconName: String
     public var title: String? { "Xuất phát (Hiện tại)" }
 
-    public init(coordinate: CLLocationCoordinate2D) {
+    public init(coordinate: CLLocationCoordinate2D, iconName: String = "car.fill") {
         self.coordinate = coordinate
+        self.iconName = iconName
         super.init()
     }
 }
@@ -100,6 +104,7 @@ public struct CustomMapView: UIViewRepresentable {
     public var mainSegmentPaths: [[CLLocationCoordinate2D]]
     public var loopClosingPath: [CLLocationCoordinate2D]
     public var movingVehicleCoordinate: CLLocationCoordinate2D?
+    public var transportPreset: RouteTransportPreset
     public var initialFallbackCoordinate: CLLocationCoordinate2D?
 
     public var onMapTap: (CLLocationCoordinate2D) -> Void
@@ -117,6 +122,7 @@ public struct CustomMapView: UIViewRepresentable {
         mainSegmentPaths: [[CLLocationCoordinate2D]],
         loopClosingPath: [CLLocationCoordinate2D],
         movingVehicleCoordinate: CLLocationCoordinate2D?,
+        transportPreset: RouteTransportPreset = .driving,
         initialFallbackCoordinate: CLLocationCoordinate2D?,
         onMapTap: @escaping (CLLocationCoordinate2D) -> Void
     ) {
@@ -132,6 +138,7 @@ public struct CustomMapView: UIViewRepresentable {
         self.mainSegmentPaths = mainSegmentPaths
         self.loopClosingPath = loopClosingPath
         self.movingVehicleCoordinate = movingVehicleCoordinate
+        self.transportPreset = transportPreset
         self.initialFallbackCoordinate = initialFallbackCoordinate
         self.onMapTap = onMapTap
     }
@@ -222,10 +229,13 @@ public struct CustomMapView: UIViewRepresentable {
     private func syncAnnotations(in mapView: MKMapView) {
         // Keep vehicle annotation smooth when already present
         if let vehicleCoord = movingVehicleCoordinate {
-            if let existingVehicle = mapView.annotations.compactMap({ $0 as? MovingVehicleAnnotation }).first {
+            if let existingVehicle = mapView.annotations.compactMap({ $0 as? MovingVehicleAnnotation }).first,
+               existingVehicle.iconName == transportPreset.systemImage {
                 existingVehicle.coordinate = vehicleCoord
             } else {
-                mapView.addAnnotation(MovingVehicleAnnotation(coordinate: vehicleCoord))
+                let oldVehicles = mapView.annotations.compactMap { $0 as? MovingVehicleAnnotation }
+                if !oldVehicles.isEmpty { mapView.removeAnnotations(oldVehicles) }
+                mapView.addAnnotation(MovingVehicleAnnotation(coordinate: vehicleCoord, iconName: transportPreset.systemImage))
             }
         } else {
             let oldVehicles = mapView.annotations.compactMap { $0 as? MovingVehicleAnnotation }
@@ -247,7 +257,7 @@ public struct CustomMapView: UIViewRepresentable {
             }
         } else if mode == .route {
             if let startAnchor = startAnchorCoordinate, !leadInPath.isEmpty {
-                desired.append(StartAnchorAnnotation(coordinate: startAnchor))
+                desired.append(StartAnchorAnnotation(coordinate: startAnchor, iconName: transportPreset.systemImage))
             }
             for (idx, wp) in waypoints.enumerated() {
                 desired.append(WaypointAnnotation(index: idx + 1, totalCount: waypoints.count, coordinate: wp))
@@ -265,7 +275,8 @@ public struct CustomMapView: UIViewRepresentable {
                 let b = desired[idx]
                 if abs(a.coordinate.latitude - b.coordinate.latitude) > 1e-6
                     || abs(a.coordinate.longitude - b.coordinate.longitude) > 1e-6
-                    || ObjectIdentifier(type(of: a)) != ObjectIdentifier(type(of: b)) {
+                    || ObjectIdentifier(type(of: a)) != ObjectIdentifier(type(of: b))
+                    || (a as? StartAnchorAnnotation)?.iconName != (b as? StartAnchorAnnotation)?.iconName {
                     changed = true
                     break
                 }
@@ -376,24 +387,24 @@ public struct CustomMapView: UIViewRepresentable {
                 return view
             }
 
-            if annotation is MovingVehicleAnnotation {
+            if let vehicle = annotation as? MovingVehicleAnnotation {
                 let id = "MovingVehicle"
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
-                    ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
-                view.annotation = annotation
+                    ?? MKMarkerAnnotationView(annotation: vehicle, reuseIdentifier: id)
+                view.annotation = vehicle
                 view.markerTintColor = .systemCyan
-                view.glyphImage = UIImage(systemName: "location.north.fill")
+                view.glyphImage = UIImage(systemName: vehicle.iconName)
                 view.displayPriority = .required
                 return view
             }
 
-            if annotation is StartAnchorAnnotation {
+            if let anchor = annotation as? StartAnchorAnnotation {
                 let id = "StartAnchor"
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView)
-                    ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
-                view.annotation = annotation
+                    ?? MKMarkerAnnotationView(annotation: anchor, reuseIdentifier: id)
+                view.annotation = anchor
                 view.markerTintColor = .systemTeal
-                view.glyphImage = UIImage(systemName: "figure.walk.circle.fill")
+                view.glyphImage = UIImage(systemName: anchor.iconName)
                 view.canShowCallout = true
                 return view
             }

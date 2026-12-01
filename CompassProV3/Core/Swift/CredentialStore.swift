@@ -140,6 +140,7 @@ public final class CredentialStore {
         static let lastLongitude = "compassv3.lastLon"
         static let lastAltitude = "compassv3.lastAlt"
         static let globalSpeedKmh = "compassv3.globalSpeedKmh"
+        static let transportPreset = "compassv3.transportPreset"
         static let isAutoRouting = "compassv3.isAutoRouting"
         static let isLooping = "compassv3.isLooping"
     }
@@ -260,9 +261,20 @@ public final class CredentialStore {
     public var globalSpeedKmh: Double {
         get {
             let v = defaults.double(forKey: Keys.globalSpeedKmh)
-            return v >= 5.0 ? v : 30.0
+            return v >= 5.0 ? v : 40.0
         }
         set { defaults.set(max(5.0, min(120.0, newValue)), forKey: Keys.globalSpeedKmh) }
+    }
+
+    public var transportPreset: RouteTransportPreset {
+        get {
+            guard let raw = defaults.string(forKey: Keys.transportPreset),
+                  let parsed = RouteTransportPreset(rawValue: raw) else {
+                return .driving
+            }
+            return parsed
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.transportPreset) }
     }
 
     public var isAutoRouting: Bool {

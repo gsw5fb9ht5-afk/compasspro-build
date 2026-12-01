@@ -90,6 +90,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
     private var refreshCountdownTask: Task<Void, Never>?
     private var postRefreshRecoveryTask: Task<Void, Never>?
     private var restoreWatchdogTask: Task<Void, Never>?
+    private var routeStartUnlockTask: Task<Void, Never>?
 
     private var activeMFiSigner: RLMFiSigner?
     private let maxEventCount = 180
@@ -349,14 +350,15 @@ public final class VirtualAccessoryBridge: ObservableObject {
         guard let signer = ensureSignerOrAlert() else { return }
 
         boundRouteEngine = routeEngine
-        let anchor = currentEffectiveCoordinate ?? latestRealCoordinate
+        let anchor = currentEffectiveCoordinate ?? latestRealCoordinate ?? CredentialStore.shared.loadLastTarget()
+        let wasConfirmedRunning = (snapshot.isRunning && isAccessoryLocationConfirmed)
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             await routeEngine.recalculateNowIfNeeded(anchor: anchor)
             guard let driver = routeEngine.buildTrajectoryDriver(
                 altitude: self.latestRealAltitude,
-                waitForLock: true
+                waitForLock: !wasConfirmedRunning
             ) else {
                 self.errorAlertMessage = "Không thể khởi tạo lộ trình. Vui lòng chọn ít nhất 1 điểm đến cách vị trí hiện tại trên 2m."
                 return
@@ -591,6 +593,9 @@ public final class VirtualAccessoryBridge: ObservableObject {
         engine.onLiveSpeedChanged = { [weak self] mps in
             self?.session?.setTrajectorySpeed(mps)
         }
+        engine.onLivePresetChanged = { [weak self] preset in
+            self?.session?.setTrajectoryPreset(preset)
+        }
         engine.onLiveUsePerSegmentChanged = { [weak self] _ in
             // TrajectoryDriver respects segment speeds when created; global slider remains immediate fallback
             let mps = engine.globalSpeedKmh / 3.6
@@ -741,6 +746,9 @@ public final class VirtualAccessoryBridge: ObservableObject {
             return
         }
         scheduleLockWatchdog()
+        if activeMode == .route && snapshot.isRunning {
+            scheduleRouteStartUnlockAssist()
+        }
     }
 
     private func handleLocationStoppedBySystem() {
@@ -853,7 +861,10 @@ public final class VirtualAccessoryBridge: ObservableObject {
                 consecutiveLockLossCount += 1
                 if consecutiveLockLossCount >= 3 {
                     isAccessoryLocationConfirmed = false
-                    activeSession.markCoreLocationConfirmed(false)
+                    // Không đóng băng xe giữa lộ trình khi GPS CoreLocation chỉ lệch/trễ nhịp lúc xe đang chạy.
+                    if activeMode != .route || snapshot.activeSentences.isEmpty || isDeadReckoningFrozen {
+                        activeSession.markCoreLocationConfirmed(false)
+                    }
                 }
             }
 
@@ -988,6 +999,28 @@ public final class VirtualAccessoryBridge: ObservableObject {
         }
     }
 
+    /// Tự động mở khóa xuất phát lộ trình sau ~1.2s khi 0xFFFA đã hoạt động,
+    /// tránh kẹt vĩnh viễn nếu điểm bắt đầu trùng ngay vị trí GPS thật của máy.
+    private func scheduleRouteStartUnlockAssist() {
+        routeStartUnlockTask?.cancel()
+        routeStartUnlockTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled,
+                  let self,
+                  self.snapshot.isRunning,
+                  self.activeMode == .route,
+                  !self.snapshot.activeSentences.isEmpty,
+                  let activeSession = self.session,
+                  activeSession.isTrajectoryWaitingForLock() else { return }
+            activeSession.releaseTrajectoryStartLock()
+            activeSession.triggerFastBurst(seconds: 12.0)
+            self.appendEvent(ProtocolEvent(
+                name: "route_auto_started",
+                detail: "Đã mở khóa xuất phát lộ trình theo 0xFFFA"
+            ))
+        }
+    }
+
     private func startLocationRefreshCountdown() {
         refreshCountdownTask?.cancel()
         postRefreshRecoveryTask?.cancel()
@@ -1096,6 +1129,8 @@ public final class VirtualAccessoryBridge: ObservableObject {
         unexpectedStopRecoveryTask = nil
         locationStopDebounceTask?.cancel()
         locationStopDebounceTask = nil
+        routeStartUnlockTask?.cancel()
+        routeStartUnlockTask = nil
     }
 
     private func appendEvent(_ event: ProtocolEvent) {

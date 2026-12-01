@@ -193,6 +193,17 @@ public final class AccessoryLocationSession {
         sock?.nudge()
     }
 
+    /// Chủ động mở khóa xuất phát lộ trình (tránh kẹt khi điểm đầu trùng vị trí GPS thật).
+    public func releaseTrajectoryStartLock() {
+        stateLock.lock()
+        let sock = activeSocket
+        stateLock.unlock()
+        if trajectoryDriver?.releaseStartLock() == true {
+            emitEvent("trajectory_lock_released_assist")
+        }
+        sock?.nudge()
+    }
+
     public func setTrajectorySpeed(_ mps: Double) {
         trajectoryDriver?.setTargetSpeed(mps)
     }

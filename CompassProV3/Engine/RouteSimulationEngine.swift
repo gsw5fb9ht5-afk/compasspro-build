@@ -79,6 +79,13 @@ public final class RouteSimulationEngine: ObservableObject {
         }
     }
 
+    @Published public var transportPreset: RouteTransportPreset {
+        didSet {
+            CredentialStore.shared.transportPreset = transportPreset
+            onLivePresetChanged?(transportPreset)
+        }
+    }
+
     @Published public var usePerSegmentSpeeds: Bool = true {
         didSet {
             onLiveUsePerSegmentChanged?(usePerSegmentSpeeds)
@@ -122,6 +129,7 @@ public final class RouteSimulationEngine: ObservableObject {
 
     // Callbacks wired to VirtualAccessoryBridge when active
     public var onLiveSpeedChanged: ((Double) -> Void)?
+    public var onLivePresetChanged: ((RouteTransportPreset) -> Void)?
     public var onLiveUsePerSegmentChanged: ((Bool) -> Void)?
     public var onLiveLoopModeChanged: ((RouteLoopMode) -> Void)?
     public var onLiveRealisticMotionChanged: ((Bool) -> Void)?
@@ -135,7 +143,18 @@ public final class RouteSimulationEngine: ObservableObject {
         let store = CredentialStore.shared
         self.isAutoRouting = store.isAutoRouting
         self.loopMode = store.isLooping ? .loop : .once
+        self.transportPreset = store.transportPreset
         self.globalSpeedKmh = store.globalSpeedKmh
+    }
+
+    public func selectTransportPreset(_ preset: RouteTransportPreset) {
+        let wasPedestrian = (transportPreset == .walking || transportPreset == .running)
+        let isPedestrian = (preset == .walking || preset == .running)
+        transportPreset = preset
+        globalSpeedKmh = (preset.defaultSpeedMps * 3.6).rounded()
+        if wasPedestrian != isPedestrian && isAutoRouting && !waypoints.isEmpty {
+            scheduleRecalculate()
+        }
     }
 
     public var isLooping: Bool {
@@ -452,7 +471,7 @@ public final class RouteSimulationEngine: ObservableObject {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
-        request.transportType = globalSpeedKmh <= 12.0 ? .walking : .automobile
+        request.transportType = (transportPreset == .walking || transportPreset == .running) ? .walking : .automobile
 
         do {
             let response = try await MKDirections(request: request).calculate()
@@ -554,7 +573,6 @@ public final class RouteSimulationEngine: ObservableObject {
         }
 
         let targetMps = max(0.5, globalSpeedKmh / 3.6)
-        let preset = RouteTransportPreset.preset(forSpeedMps: targetMps)
 
         return TrajectoryDriver(
             points: flatPoints,
@@ -562,7 +580,7 @@ public final class RouteSimulationEngine: ObservableObject {
             endOfMainDistanceMeters: endMainDist,
             segmentSpeedRanges: ranges,
             hasClosedLoopSegment: hasCloseLoop,
-            preset: preset,
+            preset: transportPreset,
             loopMode: (waypoints.count < 2 && loopMode == .loop) ? .once : loopMode,
             targetSpeedMps: targetMps,
             usePerSegmentSpeeds: usePerSegmentSpeeds,
