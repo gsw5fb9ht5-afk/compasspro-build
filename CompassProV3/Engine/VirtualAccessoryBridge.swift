@@ -535,8 +535,8 @@ public final class VirtualAccessoryBridge: ObservableObject {
 
     public func openLocationServicesSettings() {
         let candidates = [
-            "App-Prefs:root=Privacy&path=LOCATION",
             "prefs:root=Privacy&path=LOCATION",
+            "App-Prefs:root=Privacy&path=LOCATION",
             UIApplication.openSettingsURLString,
         ]
         openFirstSupportedURL(candidates)
@@ -603,6 +603,23 @@ public final class VirtualAccessoryBridge: ObservableObject {
         }
         engine.onLiveLoopModeChanged = { [weak self] mode in
             self?.session?.setTrajectoryLoopMode(mode)
+        }
+        engine.onLiveRouteRebuilt = { [weak self, weak engine] in
+            guard let self, let engine,
+                  self.snapshot.isRunning,
+                  self.activeMode == .route,
+                  let activeSession = self.session,
+                  let snap = activeSession.currentTrajectorySnapshot() else { return }
+            if let rebuiltDriver = engine.buildTrajectoryDriver(
+                altitude: self.latestRealAltitude,
+                waitForLock: snap.isWaiting,
+                initialDistanceMeters: snap.distanceMeters,
+                initialLapCount: snap.lapCount,
+                initialSpeedMps: snap.speedMps,
+                initiallyPaused: snap.isPaused
+            ) {
+                activeSession.replaceTrajectoryDriver(rebuiltDriver)
+            }
         }
         engine.onLiveRealisticMotionChanged = { [weak self] enabled in
             self?.session?.setTrajectoryRealisticMotion(enabled)

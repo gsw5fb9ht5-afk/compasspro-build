@@ -151,9 +151,19 @@ public struct CustomMapView: UIViewRepresentable {
         let map = MKMapView(frame: .zero)
         map.delegate = context.coordinator
         map.showsUserLocation = true
-        map.showsCompass = true
+        map.showsCompass = false
         map.showsScale = true
         map.mapType = .standard
+
+        // Đặt nút la bàn khóa hướng bên dưới thanh tìm kiếm để không bao giờ bị nút menu che khuất
+        let compass = MKCompassButton(mapView: map)
+        compass.compassVisibility = .visible
+        compass.translatesAutoresizingMaskIntoConstraints = false
+        map.addSubview(compass)
+        NSLayoutConstraint.activate([
+            compass.topAnchor.constraint(equalTo: map.safeAreaLayoutGuide.topAnchor, constant: 98),
+            compass.trailingAnchor.constraint(equalTo: map.trailingAnchor, constant: -14),
+        ])
 
         // Zoom fast to cached/initial coordinate if available so map never opens stuck at ocean (0,0)
         if let initial = initialFallbackCoordinate, CLLocationCoordinate2DIsValid(initial) {

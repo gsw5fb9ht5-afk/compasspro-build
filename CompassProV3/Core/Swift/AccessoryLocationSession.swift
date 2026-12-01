@@ -99,7 +99,7 @@ public final class AccessoryLocationSession {
     private var telemetrySynthesizer = NMEATelemetrySynthesizer()
 
     public let locationBox: LiveLocationBox
-    private let trajectoryDriver: TrajectoryDriver?
+    private var trajectoryDriver: TrajectoryDriver?
     private let joystickDriver: JoystickDriver?
     private let onEvent: EventCallback
     private let onSnapshot: SnapshotCallback
@@ -147,16 +147,35 @@ public final class AccessoryLocationSession {
         ProcessInfo.processInfo.systemUptime
     }
 
+    private func activeTrajectoryDriver() -> TrajectoryDriver? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return trajectoryDriver
+    }
+
+    public func currentTrajectorySnapshot() -> (distanceMeters: Double, lapCount: Int, speedMps: Double, isPaused: Bool, isWaiting: Bool)? {
+        activeTrajectoryDriver()?.stateSnapshot()
+    }
+
+    public func replaceTrajectoryDriver(_ newDriver: TrajectoryDriver) {
+        stateLock.lock()
+        trajectoryDriver = newDriver
+        let sock = activeSocket
+        stateLock.unlock()
+        sock?.nudge()
+        emitEvent("trajectory_driver_rebuilt")
+    }
+
     /// Returns the live expected target coordinate (moving trajectory/joystick point when active,
     /// otherwise the static target coordinate) for accurate CoreLocation lock verification.
     public func currentComparisonLocation() -> TargetLocation {
-        trajectoryDriver?.currentTargetLocation()
+        activeTrajectoryDriver()?.currentTargetLocation()
             ?? joystickDriver?.currentTargetLocation()
             ?? locationBox.get()
     }
 
     public func isTrajectoryWaitingForLock() -> Bool {
-        trajectoryDriver?.isWaitingForLock()
+        activeTrajectoryDriver()?.isWaitingForLock()
             ?? joystickDriver?.isWaitingForLock()
             ?? false
     }
@@ -165,10 +184,11 @@ public final class AccessoryLocationSession {
     public func markCoreLocationConfirmed(_ confirmed: Bool) {
         stateLock.lock()
         coreLocationConfirmed = confirmed
+        let driver = trajectoryDriver
         let sock = activeSocket
         stateLock.unlock()
         if confirmed {
-            if trajectoryDriver?.releaseStartLock() == true {
+            if driver?.releaseStartLock() == true {
                 emitEvent("trajectory_lock_released")
             }
             if joystickDriver?.releaseStartLock() == true {
@@ -176,7 +196,7 @@ public final class AccessoryLocationSession {
             }
             sock?.nudge()
         } else {
-            if trajectoryDriver?.holdForRelock() == true {
+            if driver?.holdForRelock() == true {
                 emitEvent("trajectory_held_for_relock")
             }
             if joystickDriver?.holdForRelock() == true {
@@ -186,7 +206,7 @@ public final class AccessoryLocationSession {
     }
 
     public func setTrajectoryPaused(_ paused: Bool) {
-        trajectoryDriver?.setPaused(paused)
+        activeTrajectoryDriver()?.setPaused(paused)
         stateLock.lock()
         let sock = activeSocket
         stateLock.unlock()
@@ -196,33 +216,34 @@ public final class AccessoryLocationSession {
     /// Chủ động mở khóa xuất phát lộ trình (tránh kẹt khi điểm đầu trùng vị trí GPS thật).
     public func releaseTrajectoryStartLock() {
         stateLock.lock()
+        let driver = trajectoryDriver
         let sock = activeSocket
         stateLock.unlock()
-        if trajectoryDriver?.releaseStartLock() == true {
+        if driver?.releaseStartLock() == true {
             emitEvent("trajectory_lock_released_assist")
         }
         sock?.nudge()
     }
 
     public func setTrajectorySpeed(_ mps: Double) {
-        trajectoryDriver?.setTargetSpeed(mps)
+        activeTrajectoryDriver()?.setTargetSpeed(mps)
     }
 
     public func setTrajectoryPreset(_ preset: RouteTransportPreset) {
-        trajectoryDriver?.setPreset(preset)
+        activeTrajectoryDriver()?.setPreset(preset)
     }
 
     public func setTrajectoryLoopMode(_ mode: RouteLoopMode) {
-        trajectoryDriver?.setLoopMode(mode)
+        activeTrajectoryDriver()?.setLoopMode(mode)
     }
 
     public func setTrajectoryRealisticMotion(_ enabled: Bool) {
-        trajectoryDriver?.setRealisticMotionEnabled(enabled)
+        activeTrajectoryDriver()?.setRealisticMotionEnabled(enabled)
         joystickDriver?.setRealisticMotionEnabled(enabled)
     }
 
     public func setTrajectoryBriefStops(_ enabled: Bool) {
-        trajectoryDriver?.setBriefStopsEnabled(enabled)
+        activeTrajectoryDriver()?.setBriefStopsEnabled(enabled)
     }
 
     public func setJoystickVector(magnitude: Double, headingDegrees: Double?) {
@@ -823,7 +844,7 @@ public final class AccessoryLocationSession {
                         // unphysical 4–5 m/s jumps while claiming speedKnots = 0.0.
                         let effectiveStationaryJitter = confirmed && jitter
                         var target: TargetLocation
-                        if let driver = trajectoryDriver {
+                        if let driver = activeTrajectoryDriver() {
                             let step = driver.advance(toMonotonicTime: tickNow, stationaryJitter: effectiveStationaryJitter)
                             target = step.location
                             locationBox.set(target)

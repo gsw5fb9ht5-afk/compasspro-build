@@ -470,7 +470,11 @@ public final class TrajectoryDriver: @unchecked Sendable {
         briefStopsEnabled: Bool = false,
         targetTotalDistanceMeters: Double? = nil,
         targetLaps: Int? = nil,
-        waitForCoreLocationLock: Bool = true
+        waitForCoreLocationLock: Bool = true,
+        initialDistanceMeters: Double = 0.0,
+        initialLapCount: Int = 1,
+        initialSpeedMps: Double = 0.0,
+        initiallyPaused: Bool = false
     ) {
         let sanitized = points.isEmpty ? [RoutePoint(latitude: 21.0285, longitude: 105.8542)] : points
         let distances = RouteGeometry.buildCumulativeDistances(for: sanitized)
@@ -494,6 +498,16 @@ public final class TrajectoryDriver: @unchecked Sendable {
         self.targetTotalDistanceMeters = targetTotalDistanceMeters
         self.targetLaps = targetLaps
         self.isWaitingForStartLock = waitForCoreLocationLock
+        self.currentDistanceMeters = max(0.0, min(total, initialDistanceMeters))
+        self.lapCount = max(1, initialLapCount)
+        self.currentSpeedMps = max(0.0, initialSpeedMps)
+        self.isPaused = initiallyPaused
+    }
+
+    public func stateSnapshot() -> (distanceMeters: Double, lapCount: Int, speedMps: Double, isPaused: Bool, isWaiting: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (currentDistanceMeters, lapCount, currentSpeedMps, isPaused, isWaitingForStartLock)
     }
 
     // MARK: - Controls (called by AccessoryLocationSession)

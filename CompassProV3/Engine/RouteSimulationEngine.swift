@@ -132,6 +132,7 @@ public final class RouteSimulationEngine: ObservableObject {
     public var onLivePresetChanged: ((RouteTransportPreset) -> Void)?
     public var onLiveUsePerSegmentChanged: ((Bool) -> Void)?
     public var onLiveLoopModeChanged: ((RouteLoopMode) -> Void)?
+    public var onLiveRouteRebuilt: (() -> Void)?
     public var onLiveRealisticMotionChanged: ((Bool) -> Void)?
     public var onLiveBriefStopsChanged: ((Bool) -> Void)?
 
@@ -143,7 +144,7 @@ public final class RouteSimulationEngine: ObservableObject {
         let store = CredentialStore.shared
         self.isAutoRouting = store.isAutoRouting
         self.loopMode = store.isLooping ? .loop : .once
-        self.transportPreset = store.transportPreset
+        self.transportPreset = .driving
         self.globalSpeedKmh = store.globalSpeedKmh
     }
 
@@ -452,6 +453,10 @@ public final class RouteSimulationEngine: ObservableObject {
         mainSegmentPaths = plannedMain.map(\.path)
         loopClosingSegment = plannedClose
         loopClosingPath = plannedClose?.path ?? []
+
+        if isRunning {
+            onLiveRouteRebuilt?()
+        }
     }
 
     private func resolvePath(
@@ -471,7 +476,7 @@ public final class RouteSimulationEngine: ObservableObject {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
-        request.transportType = (transportPreset == .walking || transportPreset == .running) ? .walking : .automobile
+        request.transportType = .automobile
 
         do {
             let response = try await MKDirections(request: request).calculate()
@@ -506,7 +511,14 @@ public final class RouteSimulationEngine: ObservableObject {
 
     // MARK: - Build Driver for VirtualAccessoryBridge
 
-    public func buildTrajectoryDriver(altitude: Double, waitForLock: Bool) -> TrajectoryDriver? {
+    public func buildTrajectoryDriver(
+        altitude: Double,
+        waitForLock: Bool,
+        initialDistanceMeters: Double = 0.0,
+        initialLapCount: Int = 1,
+        initialSpeedMps: Double = 0.0,
+        initiallyPaused: Bool = false
+    ) -> TrajectoryDriver? {
         guard canStartRoute else { return nil }
 
         var flatPoints: [RoutePoint] = []
@@ -586,7 +598,11 @@ public final class RouteSimulationEngine: ObservableObject {
             usePerSegmentSpeeds: usePerSegmentSpeeds,
             realisticMotionEnabled: realisticMotionEnabled,
             briefStopsEnabled: briefStopsEnabled,
-            waitForCoreLocationLock: waitForLock
+            waitForCoreLocationLock: waitForLock,
+            initialDistanceMeters: initialDistanceMeters,
+            initialLapCount: initialLapCount,
+            initialSpeedMps: initialSpeedMps,
+            initiallyPaused: initiallyPaused
         )
     }
 

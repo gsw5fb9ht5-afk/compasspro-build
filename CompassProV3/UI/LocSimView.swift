@@ -231,9 +231,13 @@ public struct LocSimView: View {
             }
             Button("Tiếp tục chạy", role: .cancel) {}
         } message: {
-            Text(bridge.activeMode == .route
-                 ? "Bạn có thể giữ nguyên vị trí hiện tại (Điểm đơn) hoặc ngắt phụ kiện ảo để về GPS thật."
-                 : "Thiết bị sẽ ngắt phụ kiện GPS ảo và khôi phục lại tọa độ thực tế từ cảm biến máy.")
+            if !bridge.isSessionRunning {
+                Text("Hiện chưa bật giả lập. Bấm Dừng nếu bạn muốn làm mới và kéo lại GPS thật của thiết bị.")
+            } else if bridge.activeMode == .route {
+                Text("Bạn có thể giữ nguyên vị trí hiện tại (Điểm đơn) hoặc ngắt phụ kiện ảo để về GPS thật.")
+            } else {
+                Text("Thiết bị sẽ ngắt phụ kiện GPS ảo và khôi phục lại tọa độ thực tế từ cảm biến máy.")
+            }
         }
         .alert("Thông báo Virtual Accessory", isPresented: Binding(
             get: { bridge.errorAlertMessage != nil },
@@ -259,14 +263,14 @@ public struct LocSimView: View {
             return 24
         } else {
             if isRouteCardMinimized { return 125 }
-            return 330
+            return 275
         }
     }
 
     // MARK: - Top Controls & Search
 
     private var topBarSection: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Picker("Chế độ", selection: $mode) {
                 Text("Điểm đơn").tag(LocationControlMode.fixed)
                 Text("Lộ trình").tag(LocationControlMode.route)
@@ -278,9 +282,27 @@ public struct LocSimView: View {
                 showBookmarksSheet = true
             } label: {
                 Image(systemName: "bookmark.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 38, height: 34)
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 34, height: 34)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            Button {
+                showStopConfirmation = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "stop.circle.fill")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("Dừng")
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 8)
+                .frame(height: 34)
+                .background(
+                    (bridge.isSessionRunning ? Color.red : Color.red.opacity(0.65)),
+                    in: RoundedRectangle(cornerRadius: 10)
+                )
             }
 
             Menu {
@@ -345,8 +367,6 @@ public struct LocSimView: View {
             .padding(.vertical, 9)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
             .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
-            // Keep right side clear enough of MKMapView's compass when dropdown closed
-            .padding(.trailing, 42)
 
             let directCoord = searchCompleter.parsedDirectCoordinate()
             if directCoord != nil || !searchCompleter.results.isEmpty {
@@ -399,7 +419,6 @@ public struct LocSimView: View {
                 .frame(maxHeight: 220)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
-                .padding(.trailing, 42)
             }
         }
     }
@@ -647,32 +666,6 @@ public struct LocSimView: View {
             }
 
             if !isRouteCardMinimized {
-                // Vehicle / Transport Picker (Đi bộ / Chạy bộ / Xe đạp / Ô tô - Xe máy)
-                HStack(spacing: 6) {
-                    ForEach(RouteTransportPreset.allCases) { preset in
-                        let isSelected = (routeEngine.transportPreset == preset)
-                        Button {
-                            routeEngine.selectTransportPreset(preset)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: preset.systemImage)
-                                    .font(.caption)
-                                Text(preset.title)
-                                    .font(.caption2.weight(.semibold))
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background(
-                                isSelected ? Color.accentColor : Color.secondary.opacity(0.14),
-                                in: RoundedRectangle(cornerRadius: 8)
-                            )
-                            .foregroundColor(isSelected ? .white : .primary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
                 // Global Speed Slider + Per-Segment Sheet Trigger
                 HStack(spacing: 8) {
                     Image(systemName: "speedometer")
