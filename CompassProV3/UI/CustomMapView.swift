@@ -26,10 +26,12 @@ public final class WaypointAnnotation: NSObject, MKAnnotation {
 
 public final class PreviewPinAnnotation: NSObject, MKAnnotation {
     public dynamic var coordinate: CLLocationCoordinate2D
-    public var title: String? { "Vị trí xem trước" }
+    @objc public dynamic var subtitle: String?
+    public var title: String? { "Giữ & kéo ghim để di chuyển" }
 
-    public init(coordinate: CLLocationCoordinate2D) {
+    public init(coordinate: CLLocationCoordinate2D, subtitle: String? = nil) {
         self.coordinate = coordinate
+        self.subtitle = subtitle
         super.init()
     }
 }
@@ -95,6 +97,7 @@ public struct CustomMapView: UIViewRepresentable {
 
     public var mode: LocationControlMode
     public var previewPinCoordinate: CLLocationCoordinate2D?
+    public var previewPlaceName: String?
     public var activeFixedCoordinate: CLLocationCoordinate2D?
     public var isAccessoryConfirmed: Bool
 
@@ -108,12 +111,14 @@ public struct CustomMapView: UIViewRepresentable {
     public var initialFallbackCoordinate: CLLocationCoordinate2D?
 
     public var onMapTap: (CLLocationCoordinate2D) -> Void
+    public var onPreviewPinMoved: ((CLLocationCoordinate2D, Bool) -> Void)?
 
     public init(
         focusCoordinate: Binding<CLLocationCoordinate2D?>,
         zoomTrigger: Binding<UUID>,
         mode: LocationControlMode,
         previewPinCoordinate: CLLocationCoordinate2D?,
+        previewPlaceName: String? = nil,
         activeFixedCoordinate: CLLocationCoordinate2D?,
         isAccessoryConfirmed: Bool,
         startAnchorCoordinate: CLLocationCoordinate2D?,
@@ -124,12 +129,14 @@ public struct CustomMapView: UIViewRepresentable {
         movingVehicleCoordinate: CLLocationCoordinate2D?,
         transportPreset: RouteTransportPreset = .driving,
         initialFallbackCoordinate: CLLocationCoordinate2D?,
-        onMapTap: @escaping (CLLocationCoordinate2D) -> Void
+        onMapTap: @escaping (CLLocationCoordinate2D) -> Void,
+        onPreviewPinMoved: ((CLLocationCoordinate2D, Bool) -> Void)? = nil
     ) {
         self._focusCoordinate = focusCoordinate
         self._zoomTrigger = zoomTrigger
         self.mode = mode
         self.previewPinCoordinate = previewPinCoordinate
+        self.previewPlaceName = previewPlaceName
         self.activeFixedCoordinate = activeFixedCoordinate
         self.isAccessoryConfirmed = isAccessoryConfirmed
         self.startAnchorCoordinate = startAnchorCoordinate
@@ -141,6 +148,7 @@ public struct CustomMapView: UIViewRepresentable {
         self.transportPreset = transportPreset
         self.initialFallbackCoordinate = initialFallbackCoordinate
         self.onMapTap = onMapTap
+        self.onPreviewPinMoved = onPreviewPinMoved
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -178,6 +186,7 @@ public struct CustomMapView: UIViewRepresentable {
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
         map.addGestureRecognizer(tap)
         return map
     }
@@ -199,7 +208,7 @@ public struct CustomMapView: UIViewRepresentable {
         }
 
         syncOverlays(in: mapView, coordinator: context.coordinator)
-        syncAnnotations(in: mapView)
+        syncAnnotations(in: mapView, coordinator: context.coordinator)
     }
 
     private func syncOverlays(in mapView: MKMapView, coordinator: Coordinator) {
@@ -236,7 +245,7 @@ public struct CustomMapView: UIViewRepresentable {
         return "\(sig(leadInPath))#\(mainSig)#\(sig(loopClosingPath))"
     }
 
-    private func syncAnnotations(in mapView: MKMapView) {
+    private func syncAnnotations(in mapView: MKMapView, coordinator: Coordinator) {
         // Keep vehicle annotation smooth when already present
         if let vehicleCoord = movingVehicleCoordinate {
             if let existingVehicle = mapView.annotations.compactMap({ $0 as? MovingVehicleAnnotation }).first,
@@ -252,15 +261,32 @@ public struct CustomMapView: UIViewRepresentable {
             if !oldVehicles.isEmpty { mapView.removeAnnotations(oldVehicles) }
         }
 
+        // Update draggable preview pin in-place without interrupting active user drags
+        if !coordinator.isDraggingPreviewPin {
+            let existingPreview = mapView.annotations.compactMap { $0 as? PreviewPinAnnotation }.first
+            if let previewCoord = previewPinCoordinate {
+                if let existingPreview {
+                    if abs(existingPreview.coordinate.latitude - previewCoord.latitude) > 1e-6
+                        || abs(existingPreview.coordinate.longitude - previewCoord.longitude) > 1e-6 {
+                        existingPreview.coordinate = previewCoord
+                    }
+                    if existingPreview.subtitle != previewPlaceName {
+                        existingPreview.subtitle = previewPlaceName
+                    }
+                } else {
+                    mapView.addAnnotation(PreviewPinAnnotation(coordinate: previewCoord, subtitle: previewPlaceName))
+                }
+            } else if let existingPreview {
+                mapView.removeAnnotation(existingPreview)
+            }
+        }
+
         // Static annotations rebuilt only when signature changes
         let oldStatic = mapView.annotations.filter {
-            $0 is WaypointAnnotation || $0 is PreviewPinAnnotation || $0 is ActiveTargetAnnotation || $0 is StartAnchorAnnotation
+            $0 is WaypointAnnotation || $0 is ActiveTargetAnnotation || $0 is StartAnchorAnnotation
         }
 
         var desired: [MKAnnotation] = []
-        if let previewPinCoordinate {
-            desired.append(PreviewPinAnnotation(coordinate: previewPinCoordinate))
-        }
         if mode == .fixed {
             if let activeFixedCoordinate {
                 desired.append(ActiveTargetAnnotation(coordinate: activeFixedCoordinate, isConfirmed: isAccessoryConfirmed))
@@ -302,14 +328,26 @@ public struct CustomMapView: UIViewRepresentable {
 
     // MARK: - Coordinator
 
-    public final class Coordinator: NSObject, MKMapViewDelegate {
+    public final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         public var parent: CustomMapView
         public var lastZoomTrigger = UUID()
         public var lastOverlaySignature = ""
         public var didPerformInitialZoom = false
+        public var isDraggingPreviewPin = false
 
         public init(parent: CustomMapView) {
             self.parent = parent
+        }
+
+        public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var view: UIView? = touch.view
+            while let current = view {
+                if current is MKAnnotationView || current is UIControl {
+                    return false
+                }
+                view = current.superview
+            }
+            return true
         }
 
         @objc public func handleTap(_ gesture: UITapGestureRecognizer) {
@@ -318,6 +356,31 @@ public struct CustomMapView: UIViewRepresentable {
             let coord = mapView.convert(point, toCoordinateFrom: mapView)
             guard CLLocationCoordinate2DIsValid(coord) else { return }
             parent.onMapTap(coord)
+        }
+
+        public func mapView(
+            _ mapView: MKMapView,
+            annotationView view: MKAnnotationView,
+            didChange newState: MKAnnotationView.DragState,
+            fromOldState oldState: MKAnnotationView.DragState
+        ) {
+            guard view.annotation is PreviewPinAnnotation else { return }
+            switch newState {
+            case .starting:
+                isDraggingPreviewPin = true
+            case .dragging:
+                if let coord = view.annotation?.coordinate, CLLocationCoordinate2DIsValid(coord) {
+                    parent.onPreviewPinMoved?(coord, false)
+                }
+            case .ending, .canceling:
+                isDraggingPreviewPin = false
+                view.setDragState(.none, animated: false)
+                if let coord = view.annotation?.coordinate, CLLocationCoordinate2DIsValid(coord) {
+                    parent.onPreviewPinMoved?(coord, true)
+                }
+            default:
+                break
+            }
         }
 
         public func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
@@ -380,9 +443,11 @@ public struct CustomMapView: UIViewRepresentable {
                     ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = annotation
                 view.markerTintColor = .systemOrange
-                view.glyphImage = UIImage(systemName: "mappin")
+                view.glyphImage = UIImage(systemName: "mappin.and.ellipse")
                 view.animatesWhenAdded = true
+                view.isDraggable = true
                 view.canShowCallout = true
+                view.displayPriority = .required
                 return view
             }
 

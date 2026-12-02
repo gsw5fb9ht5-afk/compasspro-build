@@ -229,6 +229,14 @@ public final class AccessoryLocationSession {
         activeTrajectoryDriver()?.setTargetSpeed(mps)
     }
 
+    public func updateTrajectorySegmentSpeeds(_ speedMpsByID: [String: Double], fallbackGlobalSpeedMps: Double) {
+        activeTrajectoryDriver()?.updateSegmentSpeeds(speedMpsByID, fallbackGlobalSpeedMps: fallbackGlobalSpeedMps)
+    }
+
+    public func setTrajectoryUsePerSegmentSpeeds(_ enabled: Bool) {
+        activeTrajectoryDriver()?.setUsePerSegmentSpeeds(enabled)
+    }
+
     public func setTrajectoryPreset(_ preset: RouteTransportPreset) {
         activeTrajectoryDriver()?.setPreset(preset)
     }

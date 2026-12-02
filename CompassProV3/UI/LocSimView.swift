@@ -60,6 +60,40 @@ private final class MapSearchCompleter: NSObject, ObservableObject, MKLocalSearc
     }
 }
 
+@MainActor
+private final class ReverseGeocodeHelper: ObservableObject {
+    private let geocoder = CLGeocoder()
+    private var generation: UInt64 = 0
+
+    func lookup(
+        _ coord: CLLocationCoordinate2D,
+        completion: @escaping @MainActor (String, String?) -> Void
+    ) {
+        geocoder.cancelGeocode()
+        generation &+= 1
+        let expectedGen = generation
+        let location = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+        geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
+            guard let place = placemarks?.first else { return }
+            let parts = [place.name, place.subLocality, place.locality ?? place.administrativeArea]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            var unique: [String] = []
+            for p in parts where !unique.contains(p) {
+                unique.append(p)
+            }
+            let title = unique.prefix(2).joined(separator: ", ")
+            let iso = place.isoCountryCode
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == expectedGen else { return }
+                if !title.isEmpty {
+                    completion(title, iso)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Main Map & Simulation View
 
 public struct LocSimView: View {
@@ -69,6 +103,7 @@ public struct LocSimView: View {
     @Binding public var mode: LocationControlMode
 
     @StateObject private var searchCompleter = MapSearchCompleter()
+    @StateObject private var reverseGeocoder = ReverseGeocodeHelper()
 
     // Map & Preview State
     @State private var focusCoordinate: CLLocationCoordinate2D?
@@ -109,6 +144,7 @@ public struct LocSimView: View {
                 zoomTrigger: $zoomTrigger,
                 mode: mode,
                 previewPinCoordinate: previewPinCoordinate,
+                previewPlaceName: previewPlaceName,
                 activeFixedCoordinate: (bridge.isSessionRunning && bridge.activeMode == .fixed) ? bridge.activeTargetCoordinate : nil,
                 isAccessoryConfirmed: bridge.isAccessoryLocationConfirmed,
                 startAnchorCoordinate: routeEngine.startAnchorCoordinate,
@@ -119,7 +155,8 @@ public struct LocSimView: View {
                 movingVehicleCoordinate: (bridge.isSessionRunning && bridge.activeMode == .route) ? (routeEngine.currentCoordinate ?? bridge.activeTargetCoordinate) : nil,
                 transportPreset: routeEngine.transportPreset,
                 initialFallbackCoordinate: initialMapCoordinate,
-                onMapTap: handleMapTap
+                onMapTap: handleMapTap,
+                onPreviewPinMoved: handlePreviewPinMoved
             )
             .ignoresSafeArea(edges: .top)
 
@@ -169,7 +206,7 @@ public struct LocSimView: View {
             }
         }
         .onReceive(bridge.$latestRealCoordinate) { newReal in
-            if mode == .route && !routeEngine.isRunning {
+            if mode == .route && !routeEngine.isRunning && !showSegmentSpeedSheet {
                 routeEngine.updateStartAnchorIfIdle(bridge.currentEffectiveCoordinate ?? newReal)
             }
         }
@@ -539,6 +576,9 @@ public struct LocSimView: View {
                                 .foregroundColor(km > 15.0 ? .orange : .secondary)
                         }
                     }
+                    Text("Giữ & kéo ghim cam hoặc chạm bản đồ để chỉnh vị trí")
+                        .font(.caption2)
+                        .foregroundColor(.orange)
                 }
                 Spacer()
                 Button {
@@ -683,22 +723,47 @@ public struct LocSimView: View {
 
             if !isRouteCardMinimized {
                 // Global Speed Slider + Per-Segment Sheet Trigger
-                HStack(spacing: 8) {
-                    Image(systemName: "speedometer")
-                        .foregroundColor(.accentColor)
-                    Slider(value: $routeEngine.globalSpeedKmh, in: 5...120, step: 1)
-                    Text("\(Int((routeEngine.isRunning ? routeEngine.currentSpeedKmhDisplay : routeEngine.globalSpeedKmh).rounded())) km/h")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .frame(width: 64, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "speedometer")
+                            .foregroundColor(.accentColor)
+                        SmoothSpeedSlider(value: routeEngine.globalSpeedKmh) { newVal in
+                            routeEngine.globalSpeedKmh = newVal
+                        }
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text("\(Int(routeEngine.globalSpeedKmh.rounded())) km/h")
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                            if routeEngine.isRunning {
+                                Text("thực ~\(Int(routeEngine.currentSpeedKmhDisplay.rounded()))")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .frame(width: 68, alignment: .trailing)
 
-                    Button {
-                        showSegmentSpeedSheet = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
+                        Button {
+                            showSegmentSpeedSheet = true
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(routeEngine.hasCustomSegmentSpeeds ? Color.orange : Color.accentColor)
+                        .controlSize(.small)
+                        .disabled(routeEngine.allPlannedSegments.isEmpty)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(routeEngine.allPlannedSegments.isEmpty)
+
+                    if routeEngine.hasCustomSegmentSpeeds {
+                        HStack(spacing: 6) {
+                            Text("Đang có chặng chỉnh tốc độ riêng")
+                                .font(.caption2)
+                                .foregroundColor(.orange)
+                            Spacer()
+                            Button("Đồng bộ tốc độ chung") {
+                                routeEngine.resetAllSegmentSpeedsToGlobal()
+                            }
+                            .font(.caption2.weight(.semibold))
+                        }
+                    }
                 }
 
                 // Toggles & Loop Mode
@@ -813,12 +878,38 @@ public struct LocSimView: View {
 
     private func handleMapTap(_ coordinate: CLLocationCoordinate2D) {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        if mode == .fixed {
-            previewPinCoordinate = coordinate
-            previewPlaceName = String(format: "%.4f, %.4f", coordinate.latitude, coordinate.longitude)
-            previewISOCountry = nil
+        if mode == .fixed || previewPinCoordinate != nil {
+            movePreviewPin(to: coordinate, resolveAddress: true)
         } else {
             routeEngine.addWaypoint(coordinate, currentAnchor: bridge.currentEffectiveCoordinate)
+        }
+    }
+
+    private func handlePreviewPinMoved(_ coordinate: CLLocationCoordinate2D, isFinal: Bool) {
+        previewPinCoordinate = coordinate
+        previewPlaceName = String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
+        if isFinal {
+            previewISOCountry = nil
+            reverseGeocoder.lookup(coordinate) { resolvedName, iso in
+                guard let current = previewPinCoordinate,
+                      RouteGeometry.distanceMeters(current, coordinate) < 2.0 else { return }
+                previewPlaceName = resolvedName
+                previewISOCountry = iso
+            }
+        }
+    }
+
+    private func movePreviewPin(to coordinate: CLLocationCoordinate2D, resolveAddress: Bool) {
+        previewPinCoordinate = coordinate
+        previewPlaceName = String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
+        previewISOCountry = nil
+        if resolveAddress {
+            reverseGeocoder.lookup(coordinate) { resolvedName, iso in
+                guard let current = previewPinCoordinate,
+                      RouteGeometry.distanceMeters(current, coordinate) < 2.0 else { return }
+                previewPlaceName = resolvedName
+                previewISOCountry = iso
+            }
         }
     }
 
@@ -866,7 +957,184 @@ public struct LocSimView: View {
     }
 }
 
-// MARK: - Per-Segment Speed Configuration Sheet
+// MARK: - Drag-Safe Speed Slider & Per-Segment Speed Configuration Sheet
+
+private struct SmoothSpeedSlider: View {
+    let value: Double
+    let onCommit: (Double) -> Void
+
+    @State private var draftValue: Double
+    @State private var isDragging = false
+
+    init(value: Double, onCommit: @escaping (Double) -> Void) {
+        self.value = value
+        self.onCommit = onCommit
+        self._draftValue = State(initialValue: max(5.0, min(120.0, value.rounded())))
+    }
+
+    var body: some View {
+        Slider(
+            value: $draftValue,
+            in: 5...120,
+            step: 1,
+            onEditingChanged: { editing in
+                isDragging = editing
+                onCommit(draftValue.rounded())
+            }
+        )
+        .onChange(of: draftValue) { newVal in
+            if isDragging {
+                onCommit(newVal.rounded())
+            }
+        }
+        .onChange(of: value) { externalVal in
+            let snapped = max(5.0, min(120.0, externalVal.rounded()))
+            if !isDragging && abs(snapped - draftValue) >= 0.5 {
+                draftValue = snapped
+            }
+        }
+    }
+}
+
+private struct SegmentSpeedRow: View {
+    let segmentID: String
+    let phase: RoutePhase
+    let title: String
+    let distanceMeters: Double
+    let isOverridden: Bool
+    let externalSpeedKmh: Double
+    let onSpeedChange: (Double) -> Void
+    let onResetOverride: () -> Void
+
+    @State private var draftSpeedKmh: Double
+    @State private var isDragging = false
+
+    init(
+        segmentID: String,
+        phase: RoutePhase,
+        title: String,
+        distanceMeters: Double,
+        isOverridden: Bool,
+        externalSpeedKmh: Double,
+        onSpeedChange: @escaping (Double) -> Void,
+        onResetOverride: @escaping () -> Void
+    ) {
+        self.segmentID = segmentID
+        self.phase = phase
+        self.title = title
+        self.distanceMeters = distanceMeters
+        self.isOverridden = isOverridden
+        self.externalSpeedKmh = externalSpeedKmh
+        self.onSpeedChange = onSpeedChange
+        self.onResetOverride = onResetOverride
+        self._draftSpeedKmh = State(initialValue: max(5.0, min(120.0, externalSpeedKmh.rounded())))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(phaseColor)
+                    .frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(phaseBadgeTitle) · \(RouteGeometry.formatDistance(distanceMeters))")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                if isOverridden {
+                    Button("Theo chung") {
+                        onResetOverride()
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .tint(.orange)
+                    .controlSize(.mini)
+                } else {
+                    Text("Chung")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    adjustBy(-5)
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .font(.title3)
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+
+                Slider(
+                    value: $draftSpeedKmh,
+                    in: 5...120,
+                    step: 1,
+                    onEditingChanged: { editing in
+                        isDragging = editing
+                        onSpeedChange(draftSpeedKmh.rounded())
+                    }
+                )
+                .onChange(of: draftSpeedKmh) { newVal in
+                    if isDragging {
+                        onSpeedChange(newVal.rounded())
+                    }
+                }
+
+                Button {
+                    adjustBy(5)
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+
+                Text("\(Int(draftSpeedKmh.rounded())) km/h")
+                    .font(.caption.monospacedDigit().weight(.bold))
+                    .frame(width: 64, alignment: .trailing)
+            }
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .onChange(of: externalSpeedKmh) { updated in
+            let snapped = max(5.0, min(120.0, updated.rounded()))
+            if !isDragging && abs(snapped - draftSpeedKmh) >= 0.5 {
+                draftSpeedKmh = snapped
+            }
+        }
+    }
+
+    private func adjustBy(_ delta: Double) {
+        let next = max(5.0, min(120.0, (draftSpeedKmh + delta).rounded()))
+        draftSpeedKmh = next
+        onSpeedChange(next)
+    }
+
+    private var phaseColor: Color {
+        switch phase {
+        case .leadIn: return .teal
+        case .mainRoute: return .blue
+        case .loopClosing: return .purple
+        case .completed: return .green
+        }
+    }
+
+    private var phaseBadgeTitle: String {
+        switch phase {
+        case .leadIn: return "Đoạn dẫn tự thêm"
+        case .mainRoute: return "Đoạn chính"
+        case .loopClosing: return "Chặng đóng vòng"
+        case .completed: return "Hoàn tất"
+        }
+    }
+}
 
 public struct SegmentSpeedSheet: View {
     @ObservedObject public var routeEngine: RouteSimulationEngine
@@ -874,60 +1142,89 @@ public struct SegmentSpeedSheet: View {
 
     public var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        Text("Tốc độ chung")
-                        Spacer()
-                        Text("\(Int(routeEngine.globalSpeedKmh.rounded())) km/h")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("TÙY CHỈNH TỔNG QUÁT")
+                            .font(.caption.weight(.semibold))
                             .foregroundColor(.secondary)
-                    }
-                    Slider(value: $routeEngine.globalSpeedKmh, in: 5...120, step: 1)
 
-                    Button("Đặt lại tất cả chặng theo tốc độ chung") {
-                        routeEngine.resetAllSegmentSpeedsToGlobal()
-                    }
-                } header: {
-                    Text("Tùy chỉnh tổng quát")
-                }
-
-                Section {
-                    ForEach(routeEngine.allPlannedSegments) { segment in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Circle()
-                                    .fill(color(for: segment.phase))
-                                    .frame(width: 9, height: 9)
-                                Text(segment.title)
+                                Text("Tốc độ chung")
                                     .font(.subheadline.weight(.semibold))
                                 Spacer()
-                                Text(RouteGeometry.formatDistance(segment.distanceMeters))
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
+                                Text("\(Int(routeEngine.globalSpeedKmh.rounded())) km/h")
+                                    .font(.subheadline.monospacedDigit().weight(.bold))
+                                    .foregroundColor(.accentColor)
                             }
 
-                            HStack {
-                                Slider(
-                                    value: Binding(
-                                        get: { segment.speedKmh },
-                                        set: { routeEngine.setSegmentSpeed(segmentID: segment.id, speedKmh: $0) }
-                                    ),
-                                    in: 5...120,
-                                    step: 1
-                                )
-                                Text("\(Int(segment.speedKmh.rounded())) km/h")
-                                    .font(.caption.monospacedDigit().weight(.bold))
-                                    .frame(width: 62, alignment: .trailing)
+                            HStack(spacing: 8) {
+                                Button {
+                                    routeEngine.globalSpeedKmh = max(5.0, routeEngine.globalSpeedKmh.rounded() - 5.0)
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .font(.title3)
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
+
+                                SmoothSpeedSlider(value: routeEngine.globalSpeedKmh) { newVal in
+                                    routeEngine.globalSpeedKmh = newVal
+                                }
+
+                                Button {
+                                    routeEngine.globalSpeedKmh = min(120.0, routeEngine.globalSpeedKmh.rounded() + 5.0)
+                                } label: {
+                                    Image(systemName: "plus.circle.fill")
+                                        .font(.title3)
+                                        .foregroundColor(.accentColor)
+                                }
+                                .buttonStyle(.plain)
                             }
+
+                            Button("Đặt lại tất cả chặng theo tốc độ chung") {
+                                routeEngine.resetAllSegmentSpeedsToGlobal()
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .buttonStyle(.bordered)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(.vertical, 4)
+                        .padding(12)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
                     }
-                } header: {
-                    Text("Tốc độ từng chặng (\(routeEngine.allPlannedSegments.count) chặng)")
-                } footer: {
-                    Text("Chặng màu xanh ngọc là đường dẫn từ vị trí hiện tại tới Điểm 1; màu tím là chặng khép vòng từ Điểm cuối quay về Điểm 1.")
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("TỐC ĐỘ TỪNG CHẶNG (\(routeEngine.allPlannedSegments.count) CHẶNG)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+
+                        ForEach(routeEngine.allPlannedSegments) { segment in
+                            SegmentSpeedRow(
+                                segmentID: segment.id,
+                                phase: segment.phase,
+                                title: segment.title,
+                                distanceMeters: segment.distanceMeters,
+                                isOverridden: segment.isOverridden,
+                                externalSpeedKmh: segment.speedKmh,
+                                onSpeedChange: { kmh in
+                                    routeEngine.setSegmentSpeed(segmentID: segment.id, speedKmh: kmh)
+                                },
+                                onResetOverride: {
+                                    routeEngine.clearSegmentSpeedOverride(segmentID: segment.id)
+                                }
+                            )
+                        }
+
+                        Text("Chặng màu xanh ngọc là đường dẫn tự thêm từ vị trí hiện tại tới Điểm 1; màu xanh dương là chặng chính; màu tím là chặng khép vòng Cuối → 1. Thay đổi áp dụng trực tiếp ngay cả khi xe đang chạy.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 4)
+                    }
                 }
+                .padding(16)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Tốc độ từng chặng")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -935,15 +1232,6 @@ public struct SegmentSpeedSheet: View {
                     Button("Xong") { dismiss() }
                 }
             }
-        }
-    }
-
-    private func color(for phase: RoutePhase) -> Color {
-        switch phase {
-        case .leadIn: return .teal
-        case .mainRoute: return .blue
-        case .loopClosing: return .purple
-        case .completed: return .green
         }
     }
 }

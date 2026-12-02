@@ -76,6 +76,7 @@ public final class RouteSimulationEngine: ObservableObject {
             CredentialStore.shared.globalSpeedKmh = clamped
             syncNonOverriddenSegmentSpeeds()
             onLiveSpeedChanged?(clamped / 3.6)
+            notifyLiveSegmentSpeeds()
         }
     }
 
@@ -129,6 +130,7 @@ public final class RouteSimulationEngine: ObservableObject {
 
     // Callbacks wired to VirtualAccessoryBridge when active
     public var onLiveSpeedChanged: ((Double) -> Void)?
+    public var onLiveSegmentSpeedsChanged: (([String: Double], Double) -> Void)?
     public var onLivePresetChanged: ((RouteTransportPreset) -> Void)?
     public var onLiveUsePerSegmentChanged: ((Bool) -> Void)?
     public var onLiveLoopModeChanged: ((RouteLoopMode) -> Void)?
@@ -206,7 +208,8 @@ public final class RouteSimulationEngine: ObservableObject {
         guard total > 0.5 else { return 0 }
         let ratioRemaining = max(0.0, 1.0 - min(1.0, progressFraction))
         if loopMode == .loop && lapCount > 1 {
-            let cycleSeconds = (mainRouteDistanceMeters + loopClosingDistanceMeters) / max(0.5, globalSpeedKmh / 3.6)
+            let cycleSeconds = mainSegments.reduce(0.0) { $0 + $1.estimatedSeconds }
+                + (loopClosingSegment?.estimatedSeconds ?? 0.0)
             return cycleSeconds * ratioRemaining
         }
         return estimatedTotalSeconds * ratioRemaining
@@ -217,15 +220,19 @@ public final class RouteSimulationEngine: ObservableObject {
     public func updateStartAnchorIfIdle(_ coordinate: CLLocationCoordinate2D?) {
         guard !isRunning else { return }
         guard let coordinate, CLLocationCoordinate2DIsValid(coordinate) else { return }
-        let changed: Bool
         if let existing = startAnchorCoordinate {
-            changed = RouteGeometry.distanceMeters(existing, coordinate) > 1.0
+            let movedMeters = RouteGeometry.distanceMeters(existing, coordinate)
+            // Tránh tính lại Lead-In liên tục khi GPS thật chỉ dao động nhẹ <10m lúc đang đứng yên chỉnh tốc độ
+            guard movedMeters > 10.0 else { return }
+            startAnchorCoordinate = coordinate
+            if !waypoints.isEmpty {
+                scheduleRecalculate()
+            }
         } else {
-            changed = true
-        }
-        startAnchorCoordinate = coordinate
-        if changed && !waypoints.isEmpty {
-            scheduleRecalculate()
+            startAnchorCoordinate = coordinate
+            if !waypoints.isEmpty {
+                scheduleRecalculate()
+            }
         }
     }
 
@@ -290,8 +297,33 @@ public final class RouteSimulationEngine: ObservableObject {
         scheduleRecalculate()
     }
 
+    public var hasCustomSegmentSpeeds: Bool {
+        !speedOverridesKmh.isEmpty
+    }
+
+    public func currentSegmentSpeedsMps() -> [String: Double] {
+        var map: [String: Double] = [:]
+        if let lead = leadInSegment {
+            map[lead.id] = lead.speedMps
+        }
+        for seg in mainSegments {
+            map[seg.id] = seg.speedMps
+        }
+        if let close = loopClosingSegment {
+            map[close.id] = close.speedMps
+        }
+        return map
+    }
+
+    public func speedKmh(forSegmentID id: String) -> Double {
+        if leadInSegment?.id == id, let s = leadInSegment { return s.speedKmh }
+        if let seg = mainSegments.first(where: { $0.id == id }) { return seg.speedKmh }
+        if loopClosingSegment?.id == id, let s = loopClosingSegment { return s.speedKmh }
+        return speedOverridesKmh[id] ?? globalSpeedKmh
+    }
+
     public func setSegmentSpeed(segmentID: String, speedKmh: Double) {
-        let clamped = max(5.0, min(120.0, speedKmh))
+        let clamped = max(5.0, min(120.0, speedKmh.rounded()))
         speedOverridesKmh[segmentID] = clamped
         if leadInSegment?.id == segmentID {
             leadInSegment?.speedKmh = clamped
@@ -303,11 +335,33 @@ public final class RouteSimulationEngine: ObservableObject {
             loopClosingSegment?.speedKmh = clamped
             loopClosingSegment?.isOverridden = true
         }
+        notifyLiveSegmentSpeeds()
+    }
+
+    public func clearSegmentSpeedOverride(segmentID: String) {
+        speedOverridesKmh.removeValue(forKey: segmentID)
+        let target = globalSpeedKmh
+        if leadInSegment?.id == segmentID {
+            leadInSegment?.speedKmh = target
+            leadInSegment?.isOverridden = false
+        } else if let idx = mainSegments.firstIndex(where: { $0.id == segmentID }) {
+            mainSegments[idx].speedKmh = target
+            mainSegments[idx].isOverridden = false
+        } else if loopClosingSegment?.id == segmentID {
+            loopClosingSegment?.speedKmh = target
+            loopClosingSegment?.isOverridden = false
+        }
+        notifyLiveSegmentSpeeds()
     }
 
     public func resetAllSegmentSpeedsToGlobal() {
         speedOverridesKmh.removeAll()
         syncNonOverriddenSegmentSpeeds(forceReset: true)
+        notifyLiveSegmentSpeeds()
+    }
+
+    private func notifyLiveSegmentSpeeds() {
+        onLiveSegmentSpeedsChanged?(currentSegmentSpeedsMps(), globalSpeedKmh / 3.6)
     }
 
     private func syncNonOverriddenSegmentSpeeds(forceReset: Bool = false) {
@@ -556,12 +610,15 @@ public final class RouteSimulationEngine: ObservableObject {
                 runningDistance += RouteGeometry.distanceMeters(lastAdded, lastDesired)
                 flatPoints.append(RoutePoint(coordinate: lastDesired, altitude: altitude))
             }
-            ranges.append(SegmentSpeedRange(
-                startDistanceMeters: segStartDist,
-                endDistanceMeters: runningDistance,
-                speedMps: seg.speedMps,
-                phase: seg.phase
-            ))
+            if runningDistance > segStartDist + 0.01 {
+                ranges.append(SegmentSpeedRange(
+                    id: seg.id,
+                    startDistanceMeters: segStartDist,
+                    endDistanceMeters: runningDistance,
+                    speedMps: seg.speedMps,
+                    phase: seg.phase
+                ))
+            }
         }
 
         if let leadInSegment {

@@ -786,16 +786,36 @@ public final class VirtualAccessoryBridge: ObservableObject {
     }
 
     private func bindRouteEngineLiveControls(_ engine: RouteSimulationEngine) {
-        engine.onLiveSpeedChanged = { [weak self] mps in
-            self?.session?.setTrajectorySpeed(mps)
+        engine.onLiveSpeedChanged = { [weak self, weak engine] mps in
+            guard let self else { return }
+            self.session?.setTrajectorySpeed(mps)
+            if let engine {
+                self.session?.updateTrajectorySegmentSpeeds(
+                    engine.currentSegmentSpeedsMps(),
+                    fallbackGlobalSpeedMps: mps
+                )
+            }
+        }
+        engine.onLiveSegmentSpeedsChanged = { [weak self] speedMpsByID, fallbackGlobalMps in
+            self?.session?.updateTrajectorySegmentSpeeds(
+                speedMpsByID,
+                fallbackGlobalSpeedMps: fallbackGlobalMps
+            )
         }
         engine.onLivePresetChanged = { [weak self] preset in
             self?.session?.setTrajectoryPreset(preset)
         }
-        engine.onLiveUsePerSegmentChanged = { [weak self] _ in
-            // TrajectoryDriver respects segment speeds when created; global slider remains immediate fallback
-            let mps = engine.globalSpeedKmh / 3.6
-            self?.session?.setTrajectorySpeed(mps)
+        engine.onLiveUsePerSegmentChanged = { [weak self, weak engine] enabled in
+            guard let self else { return }
+            self.session?.setTrajectoryUsePerSegmentSpeeds(enabled)
+            if let engine {
+                let mps = engine.globalSpeedKmh / 3.6
+                self.session?.setTrajectorySpeed(mps)
+                self.session?.updateTrajectorySegmentSpeeds(
+                    engine.currentSegmentSpeedsMps(),
+                    fallbackGlobalSpeedMps: mps
+                )
+            }
         }
         engine.onLiveLoopModeChanged = { _ in
             // Luôn để onLiveRouteRebuilt tính xong chặng nối mới thay driver để tránh nhảy vị trí

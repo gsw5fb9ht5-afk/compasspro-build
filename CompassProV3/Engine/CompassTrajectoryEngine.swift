@@ -159,12 +159,14 @@ public struct RoutePoint: Codable, Equatable, Sendable, Hashable {
 }
 
 public struct SegmentSpeedRange: Equatable, Sendable {
+    public let id: String
     public var startDistanceMeters: Double
     public var endDistanceMeters: Double
     public var speedMps: Double
     public var phase: RoutePhase
 
-    public init(startDistanceMeters: Double, endDistanceMeters: Double, speedMps: Double, phase: RoutePhase) {
+    public init(id: String = "", startDistanceMeters: Double, endDistanceMeters: Double, speedMps: Double, phase: RoutePhase) {
+        self.id = id
         self.startDistanceMeters = startDistanceMeters
         self.endDistanceMeters = endDistanceMeters
         self.speedMps = speedMps
@@ -420,7 +422,7 @@ public final class TrajectoryDriver: @unchecked Sendable {
     private let totalPolylineMeters: Double
     private let cycleStartDistanceMeters: Double
     private let endOfMainDistanceMeters: Double
-    private let segmentSpeedRanges: [SegmentSpeedRange]
+    private var segmentSpeedRanges: [SegmentSpeedRange]
     private let hasClosedLoopSegment: Bool
 
     private var preset: RouteTransportPreset
@@ -574,6 +576,18 @@ public final class TrajectoryDriver: @unchecked Sendable {
         lock.unlock()
     }
 
+    public func updateSegmentSpeeds(_ speedMpsByID: [String: Double], fallbackGlobalSpeedMps: Double) {
+        lock.lock()
+        let clampedFallback = max(0.3, min(preset.maxSpeedMps, fallbackGlobalSpeedMps))
+        targetSpeedMps = clampedFallback
+        for i in segmentSpeedRanges.indices {
+            let segID = segmentSpeedRanges[i].id
+            let raw = (!segID.isEmpty ? speedMpsByID[segID] : nil) ?? clampedFallback
+            segmentSpeedRanges[i].speedMps = max(0.3, min(preset.maxSpeedMps, raw))
+        }
+        lock.unlock()
+    }
+
     public func setUsePerSegmentSpeeds(_ enabled: Bool) {
         lock.lock()
         usePerSegmentSpeeds = enabled
@@ -670,7 +684,9 @@ public final class TrajectoryDriver: @unchecked Sendable {
 
         // Compute desired cruising speed (per-segment if configured, else global slider)
         let baseSpeed = resolveDesiredSpeedLocked(atMeters: currentDistanceMeters)
-        let cornerFactor = upcomingCornerSpeedFactorLocked(atMeters: currentDistanceMeters)
+        let cornerFactor = realisticMotionEnabled
+            ? upcomingCornerSpeedFactorLocked(atMeters: currentDistanceMeters)
+            : 1.0
 
         if realisticMotionEnabled && dt > 0 {
             speedVariancePhase += dt * 0.45
@@ -900,11 +916,11 @@ public final class TrajectoryDriver: @unchecked Sendable {
             bearing1: currentSample.bearingDegrees,
             bearing2: aheadSample.bearingDegrees
         )
-        if turn < 18.0 { return 1.0 }
-        if turn >= 100.0 { return 0.38 }
-        // Linear attenuation from 18° (1.0) down to 100° (0.38)
-        let t = (turn - 18.0) / 82.0
-        return max(0.38, 1.0 - t * 0.62)
+        if turn < 30.0 { return 1.0 }
+        if turn >= 105.0 { return 0.62 }
+        // Linear attenuation from 30° (1.0) down to 105° (0.62) when realistic motion is enabled
+        let t = (turn - 30.0) / 75.0
+        return max(0.62, 1.0 - t * 0.38)
     }
 
     private func scheduleNextBriefStopLocked(now: TimeInterval) {
