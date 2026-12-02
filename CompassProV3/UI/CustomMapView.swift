@@ -338,16 +338,16 @@ public struct CustomMapView: UIViewRepresentable {
             let renderer = MKPolylineRenderer(polyline: poly)
             switch poly.kind {
             case .leadIn:
-                renderer.strokeColor = .systemTeal
-                renderer.lineWidth = 4.2
-                renderer.lineDashPattern = [7, 5]
+                renderer.strokeColor = UIColor.systemTeal.withAlphaComponent(0.82)
+                renderer.lineWidth = 2.0
+                renderer.lineDashPattern = [4, 4]
             case .main:
-                renderer.strokeColor = .systemBlue
-                renderer.lineWidth = 5.0
+                renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.92)
+                renderer.lineWidth = 3.5
             case .loopClosing:
-                renderer.strokeColor = .systemPurple
-                renderer.lineWidth = 4.2
-                renderer.lineDashPattern = [8, 6]
+                renderer.strokeColor = UIColor.systemPurple.withAlphaComponent(0.82)
+                renderer.lineWidth = 2.0
+                renderer.lineDashPattern = [4, 4]
             }
             renderer.lineCap = .round
             renderer.lineJoin = .round

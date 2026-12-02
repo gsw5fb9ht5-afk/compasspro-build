@@ -349,7 +349,17 @@ public final class RouteSimulationEngine: ObservableObject {
         await recalculateRoutes(generation: planningGeneration)
     }
 
-    private func recalculateRoutes(generation: UInt64) async {
+    /// Dựng lại toàn bộ lộ trình xuất phát từ tọa độ thực tế hiện tại (khi đổi kiểu lặp / sửa điểm lúc đang chạy
+    /// mà vị trí cũ nằm ngoài dải khoảng cách mới), đảm bảo không bao giờ nhảy cóc.
+    public func rebuildContinuationFromCurrentPosition(_ currentCoord: CLLocationCoordinate2D) async {
+        guard CLLocationCoordinate2DIsValid(currentCoord) else { return }
+        startAnchorCoordinate = currentCoord
+        recalculateTask?.cancel()
+        planningGeneration &+= 1
+        await recalculateRoutes(generation: planningGeneration, notifyLiveRebuilt: false)
+    }
+
+    private func recalculateRoutes(generation: UInt64, notifyLiveRebuilt: Bool = true) async {
         guard !waypoints.isEmpty else {
             leadInPath = []
             mainSegmentPaths = []
@@ -454,7 +464,7 @@ public final class RouteSimulationEngine: ObservableObject {
         loopClosingSegment = plannedClose
         loopClosingPath = plannedClose?.path ?? []
 
-        if isRunning {
+        if isRunning && notifyLiveRebuilt {
             onLiveRouteRebuilt?()
         }
     }

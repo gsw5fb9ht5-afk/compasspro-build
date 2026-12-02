@@ -620,7 +620,7 @@ public final class TrajectoryDriver: @unchecked Sendable {
 
         let dt: TimeInterval
         if let prev = lastAdvanceTime {
-            dt = max(0.0, min(2.0, now - prev))
+            dt = max(0.0, min(1.5, now - prev))
         } else {
             dt = 0.0
         }

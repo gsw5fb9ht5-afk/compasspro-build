@@ -550,7 +550,7 @@ public struct LocSimView: View {
                     }
                 }
 
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     Button {
                         previewPinCoordinate = nil
                     } label: {
@@ -558,21 +558,6 @@ public struct LocSimView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-
-                    Button {
-                        let coord = preview
-                        previewPinCoordinate = nil
-                        let anchor = bridge.currentEffectiveCoordinate
-                        routeEngine.clearWaypoints()
-                        routeEngine.addWaypoint(coord, currentAnchor: anchor)
-                        mode = .route
-                        bridge.startRouteSimulation(routeEngine: routeEngine)
-                    } label: {
-                        Label("Chạy tới", systemImage: "car.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.teal)
 
                     Button {
                         let coord = preview
@@ -586,7 +571,7 @@ public struct LocSimView: View {
                             routeEngine: routeEngine
                         )
                     } label: {
-                        Label("Nhảy tới", systemImage: "location.fill")
+                        Label(bridge.isSessionRunning ? "Chuyển tới đây" : "Bắt đầu giả lập", systemImage: "location.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -731,7 +716,7 @@ public struct LocSimView: View {
                         .disabled(routeEngine.waypoints.isEmpty)
 
                         Button {
-                            routeEngine.clearWaypoints()
+                            bridge.clearRoutePreservingCurrentPosition(routeEngine: routeEngine)
                         } label: {
                             Image(systemName: "trash")
                         }

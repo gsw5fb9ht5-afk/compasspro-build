@@ -3,6 +3,60 @@ import CoreLocation
 import Foundation
 import UIKit
 
+private final class BackgroundSyncBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isForeground: Bool = true
+    private var pendingProgress: TrajectoryProgress?
+    private var pendingSnapshot: SessionSnapshot?
+
+    func setForeground(_ foreground: Bool) {
+        lock.lock()
+        isForeground = foreground
+        lock.unlock()
+    }
+
+    func foregroundState() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isForeground
+    }
+
+    func storeBackgroundProgress(_ prog: TrajectoryProgress) {
+        lock.lock()
+        pendingProgress = prog
+        lock.unlock()
+    }
+
+    func consumePendingProgress() -> TrajectoryProgress? {
+        lock.lock()
+        defer { lock.unlock() }
+        let p = pendingProgress
+        pendingProgress = nil
+        return p
+    }
+
+    func storeBackgroundSnapshot(_ snap: SessionSnapshot) {
+        lock.lock()
+        pendingSnapshot = snap
+        lock.unlock()
+    }
+
+    func consumePendingSnapshot() -> SessionSnapshot? {
+        lock.lock()
+        defer { lock.unlock() }
+        let s = pendingSnapshot
+        pendingSnapshot = nil
+        return s
+    }
+
+    func clearAll() {
+        lock.lock()
+        pendingProgress = nil
+        pendingSnapshot = nil
+        lock.unlock()
+    }
+}
+
 /// Cầu nối quản lý toàn bộ vòng đời Virtual Accessory (CoreAccessories -> iAP2 -> MFi-v3 -> NMEA-0183)
 /// cùng các lớp chống tụt/treo định vị của iOS (`FastBurst`, `KalmanReset`, PiP Refresh,
 /// phát hiện chặn Dead-Reckoning >15km, và khôi phục phiên bị Jetsam).
@@ -94,6 +148,8 @@ public final class VirtualAccessoryBridge: ObservableObject {
 
     private var activeMFiSigner: RLMFiSigner?
     private let maxEventCount = 180
+    private let backgroundSyncBox = BackgroundSyncBox()
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     private init() {
         let store = CredentialStore.shared
@@ -113,9 +169,76 @@ public final class VirtualAccessoryBridge: ObservableObject {
         }
 
         keepAlive.setBackgroundIndicatorEnabled(store.backgroundLocationIndicatorEnabled)
+        backgroundSyncBox.setForeground(UIApplication.shared.applicationState != .background)
+        installLifecycleObservers()
         wireCallbacks()
         reloadMFiSigner()
         coreLocation.requestAndStart()
+    }
+
+    private func installLifecycleObservers() {
+        let enterBg = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.backgroundSyncBox.setForeground(false)
+            }
+        }
+        let enterFg = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleAppEnteredForeground()
+            }
+        }
+        lifecycleObservers = [enterBg, enterFg]
+    }
+
+    private func handleAppEnteredForeground() {
+        backgroundSyncBox.setForeground(true)
+        if let pendingSnap = backgroundSyncBox.consumePendingSnapshot() {
+            applySessionSnapshot(pendingSnap)
+        }
+        if let pendingProg = backgroundSyncBox.consumePendingProgress() {
+            applyLiveTrajectoryProgress(pendingProg)
+        } else if snapshot.isRunning, activeMode == .route,
+                  let currentLoc = session?.currentComparisonLocation() {
+            let coord = CLLocationCoordinate2D(latitude: currentLoc.latitude, longitude: currentLoc.longitude)
+            boundRouteEngine?.currentCoordinate = coord
+            activeTargetCoordinate = coord
+        }
+        coreLocation.flushLatestToUI()
+    }
+
+    private func applySessionSnapshot(_ snap: SessionSnapshot) {
+        let wasRunning = snapshot.isRunning
+        snapshot = snap
+        if !snap.isRunning && wasRunning {
+            boundRouteEngine?.isRunning = false
+            backgroundSyncBox.clearAll()
+            if isLocationRefreshGuideActive {
+                isLocationRefreshGuideActive = false
+                LocationRefreshPresenter.shared.finishLocationRefresh(
+                    succeeded: false,
+                    message: L10n.tr("pip.finish.stopped.message")
+                )
+            }
+        }
+    }
+
+    private func applyLiveTrajectoryProgress(_ progress: TrajectoryProgress) {
+        boundRouteEngine?.applyProgress(progress)
+        let coord = CLLocationCoordinate2D(
+            latitude: progress.currentLocation.latitude,
+            longitude: progress.currentLocation.longitude
+        )
+        if activeMode == .route {
+            activeTargetCoordinate = coord
+        }
     }
 
     // MARK: - Computed Properties
@@ -188,7 +311,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.coreLocation.flushLatestToUI()
-                if self.snapshot.isRunning {
+                if self.snapshot.isRunning && (!self.snapshot.authenticated || self.snapshot.activeSentences.isEmpty) {
                     self.session?.wakeForImmediateReconnect()
                     if self.snapshot.activeSentences.isEmpty {
                         self.keepAlive.nudgeLocationSubscription()
@@ -430,6 +553,28 @@ public final class VirtualAccessoryBridge: ObservableObject {
         )
     }
 
+    /// Xóa tuyến đang vẽ nhưng giữ nguyên vị trí hiện tại (không làm nhảy GPS).
+    public func clearRoutePreservingCurrentPosition(routeEngine: RouteSimulationEngine) {
+        if routeEngine.isRunning && snapshot.isRunning {
+            let currentCoord = routeEngine.currentCoordinate ?? activeTargetCoordinate
+            routeEngine.clearWaypoints()
+            if let currentCoord {
+                let targetAlt = latestRealAltitude
+                let nmeaTarget = makeNMEATarget(coordinate: currentCoord, altitude: targetAlt, isoCountryCode: nil)
+                routeEngine.startAnchorCoordinate = currentCoord
+                activeMode = .fixed
+                activeTargetCoordinate = currentCoord
+                activePlaceName = String(format: "%.5f, %.5f", currentCoord.latitude, currentCoord.longitude)
+                session?.replaceTrajectoryDriver(nil)
+                session?.locationBox.set(nmeaTarget)
+                appendEvent(ProtocolEvent(name: "route_cleared_hold_position", detail: "Đã xóa lộ trình và giữ yên tại vị trí hiện tại"))
+            }
+        } else {
+            routeEngine.clearWaypoints()
+            routeEngine.startAnchorCoordinate = currentEffectiveCoordinate
+        }
+    }
+
     // MARK: - Stop & Restore Real GPS
 
     public func stopAndRestore(routeEngine: RouteSimulationEngine? = nil) {
@@ -440,6 +585,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
 
         session?.stop()
         session = nil
+        backgroundSyncBox.clearAll()
 
         activeTargetCoordinate = nil
         activePlaceName = ""
@@ -545,15 +691,14 @@ public final class VirtualAccessoryBridge: ObservableObject {
         }
     }
 
+    /// Chỉ thử các URL trỏ thẳng tới Dịch vụ định vị; nếu iOS chặn thì đứng yên (không nhảy sang trang Cài đặt khác)
+    /// để người dùng dễ về Home chạy Phím tắt trong khi cửa sổ PiP vẫn nổi sẵn.
     public func openLocationServicesSettings() {
         let candidates = [
             "prefs:root=Privacy&path=LOCATION",
             "prefs:root=Privacy&path=LOCATION/LOCAT",
             "App-Prefs:Privacy&path=LOCATION",
             "App-Prefs:root=Privacy&path=LOCATION",
-            "prefs:root=LOCATION_SERVICES",
-            "prefs:root=Privacy",
-            UIApplication.openSettingsURLString,
         ]
         openFirstSupportedURL(candidates)
     }
@@ -617,11 +762,8 @@ public final class VirtualAccessoryBridge: ObservableObject {
             let mps = engine.globalSpeedKmh / 3.6
             self?.session?.setTrajectorySpeed(mps)
         }
-        engine.onLiveLoopModeChanged = { [weak self] mode in
-            // Không bật .loop sớm trên driver cũ chưa có chặng đóng vòng; chờ onLiveRouteRebuilt thay driver đầy đủ.
-            if mode != .loop {
-                self?.session?.setTrajectoryLoopMode(mode)
-            }
+        engine.onLiveLoopModeChanged = { _ in
+            // Luôn để onLiveRouteRebuilt tính xong chặng nối mới thay driver để tránh nhảy vị trí
         }
         engine.onLiveRouteRebuilt = { [weak self, weak engine] in
             guard let self, let engine,
@@ -629,6 +771,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
                   self.activeMode == .route,
                   let activeSession = self.session,
                   let snap = activeSession.currentTrajectorySnapshot() else { return }
+            let oldTarget = activeSession.currentComparisonLocation()
             if let rebuiltDriver = engine.buildTrajectoryDriver(
                 altitude: self.latestRealAltitude,
                 waitForLock: snap.isWaiting,
@@ -637,7 +780,35 @@ public final class VirtualAccessoryBridge: ObservableObject {
                 initialSpeedMps: snap.speedMps,
                 initiallyPaused: snap.isPaused
             ) {
-                activeSession.replaceTrajectoryDriver(rebuiltDriver)
+                let candidateTarget = rebuiltDriver.currentTargetLocation()
+                let gap = RouteGeometry.distanceMeters(
+                    lat1: oldTarget.latitude, lon1: oldTarget.longitude,
+                    lat2: candidateTarget.latitude, lon2: candidateTarget.longitude
+                )
+                if gap <= 15.0 {
+                    activeSession.replaceTrajectoryDriver(rebuiltDriver)
+                } else {
+                    // Nếu vị trí đang chạy bị lệch khỏi tuyến mới (>15m, vd tắt vòng lặp khi đang trên đường nối Cuối->1),
+                    // tự nối tuyến mới bắt đầu ngay từ tọa độ hiện tại để xe chạy nối tiếp không nhảy cóc.
+                    let oldCoord = CLLocationCoordinate2D(latitude: oldTarget.latitude, longitude: oldTarget.longitude)
+                    Task { @MainActor [weak self, weak engine] in
+                        guard let self, let engine,
+                              self.snapshot.isRunning,
+                              self.activeMode == .route else { return }
+                        await engine.rebuildContinuationFromCurrentPosition(oldCoord)
+                        guard let latestSession = self.session,
+                              let latestSnap = latestSession.currentTrajectorySnapshot(),
+                              let safeDriver = engine.buildTrajectoryDriver(
+                                altitude: self.latestRealAltitude,
+                                waitForLock: latestSnap.isWaiting,
+                                initialDistanceMeters: 0.0,
+                                initialLapCount: latestSnap.lapCount,
+                                initialSpeedMps: latestSnap.speedMps,
+                                initiallyPaused: latestSnap.isPaused
+                              ) else { return }
+                        latestSession.replaceTrajectoryDriver(safeDriver)
+                    }
+                }
             }
         }
         engine.onLiveRealisticMotionChanged = { [weak self] enabled in
@@ -665,6 +836,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
 
         keepAlive.prepareForSession()
         coreLocation.setExternalFeedActive(true)
+        let syncBox = self.backgroundSyncBox
 
         let newSession = AccessoryLocationSession(
             initialLocation: initialTarget,
@@ -680,33 +852,21 @@ public final class VirtualAccessoryBridge: ObservableObject {
                 }
             },
             onSnapshot: { [weak self] snap in
+                if !syncBox.foregroundState() && snap.isRunning {
+                    syncBox.storeBackgroundSnapshot(snap)
+                    return
+                }
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    let wasRunning = self.snapshot.isRunning
-                    self.snapshot = snap
-                    if !snap.isRunning && wasRunning {
-                        self.boundRouteEngine?.isRunning = false
-                        if self.isLocationRefreshGuideActive {
-                            self.isLocationRefreshGuideActive = false
-                            LocationRefreshPresenter.shared.finishLocationRefresh(
-                                succeeded: false,
-                                message: L10n.tr("pip.finish.stopped.message")
-                            )
-                        }
-                    }
+                    self?.applySessionSnapshot(snap)
                 }
             },
             onTrajectoryProgress: { [weak self] progress in
+                if !syncBox.foregroundState() && !progress.isCompleted && !progress.isPaused {
+                    syncBox.storeBackgroundProgress(progress)
+                    return
+                }
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.boundRouteEngine?.applyProgress(progress)
-                    let coord = CLLocationCoordinate2D(
-                        latitude: progress.currentLocation.latitude,
-                        longitude: progress.currentLocation.longitude
-                    )
-                    if self.activeMode == .route {
-                        self.activeTargetCoordinate = coord
-                    }
+                    self?.applyLiveTrajectoryProgress(progress)
                 }
             },
             onAuthenticated: { [weak self] in
