@@ -257,8 +257,8 @@ public struct LocSimView: View {
     }
 
     private var dynamicZoomButtonBottomPadding: CGFloat {
+        if previewPinCoordinate != nil { return 165 }
         if mode == .fixed {
-            if previewPinCoordinate != nil { return 165 }
             if bridge.isSessionRunning && bridge.activeMode == .fixed { return 130 }
             return 24
         } else {
@@ -510,55 +510,56 @@ public struct LocSimView: View {
 
     @ViewBuilder
     private var bottomActionOverlay: some View {
-        if mode == .fixed {
+        if let preview = previewPinCoordinate {
+            previewConfirmCard(preview: preview)
+        } else if mode == .fixed {
             singleModeBottomCard
         } else {
             routeModeBottomCard
         }
     }
 
-    @ViewBuilder
-    private var singleModeBottomCard: some View {
-        if let preview = previewPinCoordinate {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "mappin.circle.fill")
-                        .foregroundColor(.orange)
-                        .font(.title2)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(previewPlaceName)
-                            .font(.headline)
-                            .lineLimit(1)
-                        HStack(spacing: 8) {
-                            Text(String(format: "%.5f, %.5f", preview.latitude, preview.longitude))
-                                .font(.caption.monospaced())
-                                .foregroundColor(.secondary)
-                            if let km = bridge.distanceKmFromReal(to: preview) {
-                                Text(km >= 1.0 ? String(format: "• Cách %.1f km", km) : String(format: "• Cách %.0f m", km * 1000))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundColor(km > 15.0 ? .orange : .secondary)
-                            }
+    private func previewConfirmCard(preview: CLLocationCoordinate2D) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: "mappin.circle.fill")
+                    .foregroundColor(.orange)
+                    .font(.title2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(previewPlaceName)
+                        .font(.headline)
+                        .lineLimit(1)
+                    HStack(spacing: 8) {
+                        Text(String(format: "%.5f, %.5f", preview.latitude, preview.longitude))
+                            .font(.caption.monospaced())
+                            .foregroundColor(.secondary)
+                        if let km = bridge.distanceKmFromReal(to: preview) {
+                            Text(km >= 1.0 ? String(format: "• Cách %.1f km", km) : String(format: "• Cách %.0f m", km * 1000))
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(km > 15.0 ? .orange : .secondary)
                         }
                     }
-                    Spacer()
-                    Button {
-                        newBookmarkTitle = previewPlaceName
-                        showSaveBookmarkPrompt = true
-                    } label: {
-                        Image(systemName: "bookmark.badge.plus")
-                            .font(.title3)
-                    }
                 }
+                Spacer()
+                Button {
+                    newBookmarkTitle = previewPlaceName
+                    showSaveBookmarkPrompt = true
+                } label: {
+                    Image(systemName: "bookmark.badge.plus")
+                        .font(.title3)
+                }
+            }
 
-                HStack(spacing: 10) {
-                    Button {
-                        previewPinCoordinate = nil
-                    } label: {
-                        Text("Hủy")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
+            HStack(spacing: 10) {
+                Button {
+                    previewPinCoordinate = nil
+                } label: {
+                    Text("Hủy")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
 
+                if mode == .fixed {
                     Button {
                         let coord = preview
                         let name = previewPlaceName
@@ -575,12 +576,27 @@ public struct LocSimView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                } else {
+                    Button {
+                        let coord = preview
+                        previewPinCoordinate = nil
+                        routeEngine.addWaypoint(coord, currentAnchor: bridge.currentEffectiveCoordinate)
+                    } label: {
+                        Label("Thêm vào lộ trình", systemImage: "plus.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
             }
-            .padding(14)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-        } else if bridge.isSessionRunning && bridge.activeMode == .fixed, let active = bridge.activeTargetCoordinate {
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+    }
+
+    @ViewBuilder
+    private var singleModeBottomCard: some View {
+        if bridge.isSessionRunning && bridge.activeMode == .fixed, let active = bridge.activeTargetCoordinate {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Circle()
@@ -826,14 +842,10 @@ public struct LocSimView: View {
     private func handlePickedCoordinate(_ coord: CLLocationCoordinate2D, name: String, isoCountry: String?) {
         focusCoordinate = coord
         zoomTrigger = UUID()
-
-        if mode == .fixed {
-            previewPinCoordinate = coord
-            previewPlaceName = name
-            previewISOCountry = isoCountry
-        } else {
-            routeEngine.addWaypoint(coord, currentAnchor: bridge.currentEffectiveCoordinate)
-        }
+        // Luôn đặt ghim xem trước màu cam để người dùng kiểm tra và bấm xác nhận trước (kể cả khi ở chế độ Lộ trình)
+        previewPinCoordinate = coord
+        previewPlaceName = name
+        previewISOCountry = isoCountry
     }
 
     private func importGPXFile(_ url: URL) {

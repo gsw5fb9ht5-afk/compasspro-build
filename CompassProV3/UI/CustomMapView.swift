@@ -258,10 +258,10 @@ public struct CustomMapView: UIViewRepresentable {
         }
 
         var desired: [MKAnnotation] = []
+        if let previewPinCoordinate {
+            desired.append(PreviewPinAnnotation(coordinate: previewPinCoordinate))
+        }
         if mode == .fixed {
-            if let previewPinCoordinate {
-                desired.append(PreviewPinAnnotation(coordinate: previewPinCoordinate))
-            }
             if let activeFixedCoordinate {
                 desired.append(ActiveTargetAnnotation(coordinate: activeFixedCoordinate, isConfirmed: isAccessoryConfirmed))
             }
