@@ -1,4 +1,5 @@
 #import "RLVirtualAccessoryTransport.h"
+#import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <errno.h>
 #import <objc/message.h>
@@ -331,4 +332,26 @@ BOOL RLTrySetAllowsBackgroundLocationUpdates(id locationManager, BOOL enabled) {
     } @catch (NSException *exception) {
         return NO;
     }
+}
+
+BOOL RLSuspendApplicationToHomeScreen(void) {
+    __block BOOL invoked = NO;
+    void (^action)(void) = ^{
+        UIApplication *app = [UIApplication sharedApplication];
+        SEL suspendSel = NSSelectorFromString(@"suspend");
+        if (app && [app respondsToSelector:suspendSel]) {
+            @try {
+                ((void (*)(id, SEL))objc_msgSend)(app, suspendSel);
+                invoked = YES;
+            } @catch (NSException *exception) {
+                invoked = NO;
+            }
+        }
+    };
+    if ([NSThread isMainThread]) {
+        action();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), action);
+    }
+    return invoked;
 }

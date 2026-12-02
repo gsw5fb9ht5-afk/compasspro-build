@@ -30,6 +30,22 @@ public enum RefreshCountdownPreset: Int, CaseIterable, Codable, Identifiable, Se
     }
 }
 
+public enum PiPRefreshLeaveAction: String, CaseIterable, Codable, Identifiable, Sendable {
+    case minimizeToHome
+    case runShortcut
+    case stayInApp
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .minimizeToHome: return "Về Màn hình chính"
+        case .runShortcut: return "Chạy Phím tắt (Shortcuts)"
+        case .stayInApp: return "Giữ nguyên tại chỗ (chỉ bật PiP)"
+        }
+    }
+}
+
 public enum ProxyRuleFormat: String, CaseIterable, Identifiable, Sendable {
     case shadowrocket
     case surge
@@ -134,6 +150,8 @@ public final class CredentialStore {
         static let microJitter = "compassv3.microJitter"
         static let backgroundLocationIndicator = "compassv3.backgroundIndicator"
         static let refreshCountdownPreset = "compassv3.refreshPreset"
+        static let refreshLeaveAction = "compassv3.refreshLeaveAction"
+        static let refreshShortcutName = "compassv3.refreshShortcutName"
         static let interruptedSession = "compassv3.interruptedSession"
         static let lastRealLocation = "compassv3.lastRealLocation"
         static let lastLatitude = "compassv3.lastLat"
@@ -256,6 +274,22 @@ public final class CredentialStore {
             return RefreshCountdownPreset(rawValue: defaults.integer(forKey: Keys.refreshCountdownPreset)) ?? .auto
         }
         set { defaults.set(newValue.rawValue, forKey: Keys.refreshCountdownPreset) }
+    }
+
+    public var refreshLeaveAction: PiPRefreshLeaveAction {
+        get {
+            guard let raw = defaults.string(forKey: Keys.refreshLeaveAction),
+                  let parsed = PiPRefreshLeaveAction(rawValue: raw) else {
+                return .minimizeToHome
+            }
+            return parsed
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.refreshLeaveAction) }
+    }
+
+    public var refreshShortcutName: String {
+        get { defaults.string(forKey: Keys.refreshShortcutName) ?? "" }
+        set { defaults.set(newValue, forKey: Keys.refreshShortcutName) }
     }
 
     public var globalSpeedKmh: Double {

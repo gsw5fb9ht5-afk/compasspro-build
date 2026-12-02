@@ -21,4 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// so container wrappers (e.g., LiveContainer without `location` background mode) do not crash.
 FOUNDATION_EXPORT BOOL RLTrySetAllowsBackgroundLocationUpdates(id locationManager, BOOL enabled);
 
+/// Thu gọn ứng dụng về Màn hình chính iPhone (giữ nguyên cửa sổ PiP và tác vụ nền đang chạy).
+FOUNDATION_EXPORT BOOL RLSuspendApplicationToHomeScreen(void);
+
 NS_ASSUME_NONNULL_END

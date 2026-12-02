@@ -8,6 +8,8 @@ public struct AccessorySettingsView: View {
     @State private var selectedProxyFormat: ProxyRuleFormat = .shadowrocket
     @State private var copiedRuleFeedback = false
     @State private var copiedLogsFeedback = false
+    @State private var copiedShortcutLinkFeedback = false
+    @State private var shortcutTestFeedback: String?
 
     // Runtime MFi two-step file importer (.p7b then .pk8)
     @State private var showCertImporter = false
@@ -243,15 +245,58 @@ public struct AccessorySettingsView: View {
                 }
             }
 
+            Picker("Khi bật PiP Làm mới GPS", selection: $bridge.refreshLeaveAction) {
+                ForEach(PiPRefreshLeaveAction.allCases) { action in
+                    Text(action.title).tag(action)
+                }
+            }
+
+            if bridge.refreshLeaveAction == .runShortcut {
+                HStack {
+                    Text("Tên Phím tắt:")
+                        .foregroundColor(.secondary)
+                    TextField("Ví dụ: DinhVi", text: $bridge.refreshShortcutName)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                Button {
+                    let trimmed = bridge.refreshShortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else {
+                        shortcutTestFeedback = "Vui lòng nhập đúng tên Phím tắt đã tạo trong app Phím tắt."
+                        return
+                    }
+                    bridge.testRunShortcut { ok in
+                        shortcutTestFeedback = ok ? nil : "Không mở được Phím tắt \"\(trimmed)\". Kiểm tra lại tên chính xác."
+                    }
+                } label: {
+                    Label("Chạy thử Phím tắt ngay", systemImage: "play.circle")
+                }
+
+                if let shortcutTestFeedback {
+                    Text(shortcutTestFeedback)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+
             Button {
                 UIPasteboard.general.string = "prefs:root=Privacy&path=LOCATION"
+                copiedShortcutLinkFeedback = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    copiedShortcutLinkFeedback = false
+                }
             } label: {
-                Label("Sao chép link Dịch vụ định vị (cho Phím tắt)", systemImage: "link")
+                Label(
+                    copiedShortcutLinkFeedback ? "Đã sao chép link prefs:!" : "Sao chép link Dịch vụ định vị (cho Phím tắt)",
+                    systemImage: "link"
+                )
             }
         } header: {
             Text("Tối ưu chống phát hiện & Giữ nền")
         } footer: {
-            Text("PiP Làm mới GPS tạo cửa sổ nổi hướng dẫn bật/tắt Dịch vụ định vị. Trên iOS 18–27, Apple hạn chế app bên thứ ba tự nhảy sâu vào mục Dịch vụ định vị; bạn có thể tạo Phím tắt (Shortcuts) mở link vừa sao chép để bật tắt trong 1 chạm.")
+            Text("Để chạy Phím tắt 1 chạm: mở app Phím tắt (Shortcuts) → tạo phím tắt mới tên tuỳ chọn (vd: DinhVi) → thêm tác vụ \"Mở URL\" (Open URLs) dán link vừa sao chép → điền đúng tên đó vào mục trên.")
         }
     }
 

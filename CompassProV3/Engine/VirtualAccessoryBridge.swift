@@ -121,6 +121,12 @@ public final class VirtualAccessoryBridge: ObservableObject {
     @Published public var refreshCountdownPreset: RefreshCountdownPreset {
         didSet { CredentialStore.shared.refreshCountdownPreset = refreshCountdownPreset }
     }
+    @Published public var refreshLeaveAction: PiPRefreshLeaveAction {
+        didSet { CredentialStore.shared.refreshLeaveAction = refreshLeaveAction }
+    }
+    @Published public var refreshShortcutName: String {
+        didSet { CredentialStore.shared.refreshShortcutName = refreshShortcutName }
+    }
 
     // MARK: - Private State
     private var session: AccessoryLocationSession?
@@ -158,6 +164,8 @@ public final class VirtualAccessoryBridge: ObservableObject {
         self.gcj02CorrectionEnabled = store.gcj02CorrectionEnabled
         self.backgroundIndicatorEnabled = store.backgroundLocationIndicatorEnabled
         self.refreshCountdownPreset = store.refreshCountdownPreset
+        self.refreshLeaveAction = store.refreshLeaveAction
+        self.refreshShortcutName = store.refreshShortcutName
 
         if let cached = store.loadCachedRealLocation() {
             self.latestRealCoordinate = CLLocationCoordinate2D(latitude: cached.latitude, longitude: cached.longitude)
@@ -654,7 +662,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
         guard !skipAutoSettingsJump else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self, self.isLocationRefreshGuideActive, self.snapshot.isRunning else { return }
-            self.openLocationServicesSettings()
+            self.performLocationRefreshExitAction()
         }
     }
 
@@ -672,7 +680,7 @@ public final class VirtualAccessoryBridge: ObservableObject {
         guard !skipAutoSettingsJump else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self, self.isRestoreRefreshGuideActive, !self.snapshot.isRunning else { return }
-            self.openLocationServicesSettings()
+            self.performLocationRefreshExitAction()
         }
     }
 
@@ -691,25 +699,52 @@ public final class VirtualAccessoryBridge: ObservableObject {
         }
     }
 
-    /// Chỉ thử các URL trỏ thẳng tới Dịch vụ định vị; nếu iOS chặn thì đứng yên (không nhảy sang trang Cài đặt khác)
-    /// để người dùng dễ về Home chạy Phím tắt trong khi cửa sổ PiP vẫn nổi sẵn.
-    public func openLocationServicesSettings() {
-        let candidates = [
-            "prefs:root=Privacy&path=LOCATION",
-            "prefs:root=Privacy&path=LOCATION/LOCAT",
-            "App-Prefs:Privacy&path=LOCATION",
-            "App-Prefs:root=Privacy&path=LOCATION",
-        ]
-        openFirstSupportedURL(candidates)
+    /// Không nhảy loạn vào Cài đặt nữa: thực thi theo tùy chọn người dùng (Chạy Phím tắt, Về Màn hình chính, hoặc Đứng yên).
+    public func performLocationRefreshExitAction() {
+        switch refreshLeaveAction {
+        case .runShortcut:
+            runConfiguredShortcut { [weak self] opened in
+                guard !opened, let self else { return }
+                self.appendEvent(ProtocolEvent(
+                    name: "pip_shortcut_fallback_home",
+                    detail: "Không mở được Phím tắt đã nhập, chuyển về Màn hình chính"
+                ))
+                _ = RLSuspendApplicationToHomeScreen()
+            }
+        case .minimizeToHome:
+            _ = RLSuspendApplicationToHomeScreen()
+            appendEvent(ProtocolEvent(name: "pip_minimize_to_home", detail: "Thu app về Màn hình chính để chạy thủ công"))
+        case .stayInApp:
+            appendEvent(ProtocolEvent(name: "pip_stay_in_app", detail: "Giữ PiP nổi tại chỗ"))
+        }
     }
 
-    private func openFirstSupportedURL(_ strings: [String], index: Int = 0) {
-        guard index < strings.count, let url = URL(string: strings[index]) else { return }
+    public func testRunShortcut(completion: @escaping (Bool) -> Void) {
+        runConfiguredShortcut(completion: completion)
+    }
+
+    private func runConfiguredShortcut(completion: ((Bool) -> Void)? = nil) {
+        let trimmed = refreshShortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            completion?(false)
+            return
+        }
+        var comps = URLComponents()
+        comps.scheme = "shortcuts"
+        comps.host = "run-shortcut"
+        comps.queryItems = [URLQueryItem(name: "name", value: trimmed)]
+        guard let url = comps.url else {
+            completion?(false)
+            return
+        }
         UIApplication.shared.open(url, options: [:]) { [weak self] success in
-            if !success {
-                Task { @MainActor [weak self] in
-                    self?.openFirstSupportedURL(strings, index: index + 1)
-                }
+            Task { @MainActor [weak self] in
+                self?.appendEvent(ProtocolEvent(
+                    name: success ? "pip_shortcut_opened" : "pip_shortcut_failed",
+                    detail: "Shortcut: \(trimmed)",
+                    isError: !success
+                ))
+                completion?(success)
             }
         }
     }
