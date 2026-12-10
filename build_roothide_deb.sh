@@ -61,6 +61,12 @@ ldid -S "$BUILD_DIR/CoreMapCache.dylib"
 echo "=== Verification: CoreMapCache.dylib ==="
 lipo -info "$BUILD_DIR/CoreMapCache.dylib"
 otool -L "$BUILD_DIR/CoreMapCache.dylib"
+if strings "$BUILD_DIR/CoreMapCache.dylib" | grep -qiE 'geranium|navix|fake|spoof|mock|jailbreak'; then
+    echo "ERROR: Unwanted string leaked into CoreMapCache.dylib!"
+    strings "$BUILD_DIR/CoreMapCache.dylib" | grep -iE 'geranium|navix|fake|spoof|mock|jailbreak' || true
+    exit 1
+fi
+echo "Stealth string scan on CoreMapCache.dylib: CLEAN"
 
 echo "=== 3. Building mapcachesync helper (arm64 + arm64e) ==="
 "$CLANG" -arch arm64 -arch arm64e \
@@ -106,4 +112,9 @@ sudo perl "$BUILD_DIR/dm.pl" -Zgzip -b "$STAGE_DIR" "$BUILD_DIR/NavixPlus-Roothi
 sudo chown "$(id -u):$(id -g)" "$BUILD_DIR/NavixPlus-Roothide.deb"
 
 ls -lh "$BUILD_DIR/NavixPlus-Roothide.deb"
+echo "=== Verification: NavixPlus.app & mapcachesync entitlements ==="
+ldid -e "$APP_OUT/NavixPlus"
+ldid -e "$BUILD_DIR/mapcachesync"
+echo "=== Verification: .deb ar archive ==="
+ar -tv "$BUILD_DIR/NavixPlus-Roothide.deb"
 echo "Build complete: $BUILD_DIR/NavixPlus-Roothide.deb"

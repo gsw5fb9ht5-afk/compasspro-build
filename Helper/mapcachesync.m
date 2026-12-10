@@ -10,8 +10,9 @@
 #import <sys/stat.h>
 #import <unistd.h>
 #import <limits.h>
+#import <dlfcn.h>
 
-extern int proc_pidpath(int pid, void *buffer, uint32_t buffersize);
+typedef int (*CMT_ProcPidPathFn)(int pid, void *buffer, uint32_t buffersize);
 
 @interface LSApplicationProxy : NSObject
 + (instancetype)applicationProxyForIdentifier:(NSString *)identifier;
@@ -96,12 +97,14 @@ static int CmdTerminateBundle(NSString *bundleID) {
     Class proxyCls = NSClassFromString(@"LSApplicationProxy");
     if (!proxyCls) return 3;
 
-    id proxy = [proxyCls performSelector:@selector(applicationProxyForIdentifier:) withObject:bundleID];
+    LSApplicationProxy *proxy = (LSApplicationProxy *)[proxyCls applicationProxyForIdentifier:bundleID];
     if (!proxy) return 4;
 
     NSString *execName = [proxy bundleExecutable];
     NSString *bundlePath = [[proxy bundleURL] path];
     if ((!execName || execName.length == 0) && (!bundlePath || bundlePath.length == 0)) return 5;
+
+    CMT_ProcPidPathFn procPidPathFn = (CMT_ProcPidPathFn)dlsym(RTLD_DEFAULT, "proc_pidpath");
 
     int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
     size_t size = 0;
@@ -120,7 +123,7 @@ static int CmdTerminateBundle(NSString *bundleID) {
     for (size_t i = 0; i < count; i++) {
         pid_t pid = procs[i].kp_proc.p_pid;
         if (pid <= 1) continue;
-        if (bundlePath && proc_pidpath(pid, pidPath, sizeof(pidPath)) > 0) {
+        if (bundlePath && procPidPathFn && procPidPathFn(pid, pidPath, sizeof(pidPath)) > 0) {
             NSString *fullExec = [NSString stringWithUTF8String:pidPath];
             if ([fullExec hasPrefix:bundlePath]) {
                 kill(pid, SIGTERM);

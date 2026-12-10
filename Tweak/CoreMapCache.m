@@ -699,7 +699,7 @@ static void CMT_InstallHooks(void) {
         Class srcCls = objc_getClass("CLLocationSourceInformation");
         if (srcCls) {
             CMT_SwizzleMethod(srcCls, @selector(isSimulatedBySoftware), (IMP)CMT_SwizzledIsSimulatedBySoftware, &gOrig_isSimBySoftware);
-            CMT_SwizzleMethod(srcCls, @selector(isProducedByAccessory), (IMP)CMT_SwizzledIsProducedByAcc, &gOrig_isProducedByAcc);
+            CMT_SwizzleMethod(srcCls, @selector(isProducedByAccessory), (IMP)CMT_SwizzledIsProducedByAccessory, &gOrig_isProducedByAcc);
         }
 
         Class locCls = [CLLocation class];
