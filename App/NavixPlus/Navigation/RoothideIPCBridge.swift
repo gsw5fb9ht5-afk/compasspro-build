@@ -12,6 +12,39 @@ import Foundation
 import CoreLocation
 import UIKit
 
+private final class LoopbackServerState: @unchecked Sendable {
+    let lock = NSLock()
+    let port: UInt16 = 49321
+    var payloadData: Data = Data("{}".utf8)
+    var listenFD: Int32 = -1
+
+    func getFD() -> Int32 {
+        lock.lock()
+        let fd = listenFD
+        lock.unlock()
+        return fd
+    }
+
+    func setFD(_ fd: Int32) {
+        lock.lock()
+        listenFD = fd
+        lock.unlock()
+    }
+
+    func updatePayload(_ data: Data) {
+        lock.lock()
+        payloadData = data
+        lock.unlock()
+    }
+
+    func readPayload() -> Data {
+        lock.lock()
+        let data = payloadData
+        lock.unlock()
+        return data
+    }
+}
+
 @MainActor
 final class RoothideIPCBridge: ObservableObject {
     static let shared = RoothideIPCBridge()
@@ -21,7 +54,6 @@ final class RoothideIPCBridge: ObservableObject {
     private let prefDomain = "com.apple.maptile.cache" as CFString
     private let prefKey = "statePayload" as CFString
     private let darwinNotifyName = "com.apple.maptile.sync" as CFString
-    private let loopbackPort: UInt16 = 49321
 
     @Published var appConfigs: [String: TargetAppConfig] = [:]
     @Published var microDriftEnabled: Bool = true
@@ -35,10 +67,8 @@ final class RoothideIPCBridge: ObservableObject {
     private var globalCourse: Double = -1.0
     private var globalSpeed: Double = -1.0
 
-    // Thread-safe shared JSON buffer for POSIX accept loop
-    private let payloadLock = NSLock()
-    private var latestPayloadData: Data = Data("{}".utf8)
-    private var listenFD: Int32 = -1
+    // Thread-safe shared state for POSIX accept loop (no @MainActor warning)
+    nonisolated private let loopbackState = LoopbackServerState()
     private let acceptQueue = DispatchQueue(label: "com.navixplus.ipc.loopback", qos: .utility)
     private let helperQueue = DispatchQueue(label: "com.navixplus.ipc.helper", qos: .userInitiated)
     private var lastHelperWriteTime: TimeInterval = 0
@@ -219,9 +249,7 @@ final class RoothideIPCBridge: ObservableObject {
         ]
 
         guard let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: []) else { return }
-        payloadLock.lock()
-        latestPayloadData = jsonData
-        payloadLock.unlock()
+        loopbackState.updatePayload(jsonData)
 
         // Channel 2: CFPreferences (roothide cfprefsd-hook)
         CFPreferencesSetValue(
@@ -291,15 +319,15 @@ final class RoothideIPCBridge: ObservableObject {
     // MARK: - Loopback Socket Server (127.0.0.1:49321)
 
     private func ensureServerRunning() {
-        if listenFD < 0 {
+        if loopbackState.getFD() < 0 {
             startLoopbackServer()
         }
     }
 
     private func startLoopbackServer() {
-        acceptQueue.async { [weak self] in
-            guard let self else { return }
-            if self.listenFD >= 0 { return }
+        let state = self.loopbackState
+        acceptQueue.async {
+            if state.getFD() >= 0 { return }
 
             let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
             guard fd >= 0 else { return }
@@ -310,7 +338,7 @@ final class RoothideIPCBridge: ObservableObject {
             var addr = sockaddr_in()
             addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
             addr.sin_family = sa_family_t(AF_INET)
-            addr.sin_port = self.loopbackPort.bigEndian
+            addr.sin_port = state.port.bigEndian
             addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
 
             let bindRes = withUnsafePointer(to: &addr) { ptr in
@@ -323,8 +351,8 @@ final class RoothideIPCBridge: ObservableObject {
                 return
             }
 
-            self.listenFD = fd
-            while self.listenFD >= 0 {
+            state.setFD(fd)
+            while state.getFD() >= 0 {
                 var clientAddr = sockaddr_in()
                 var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
                 let clientFD = withUnsafeMutablePointer(to: &clientAddr) { ptr in
@@ -346,9 +374,7 @@ final class RoothideIPCBridge: ObservableObject {
                 var reqBuf = [UInt8](repeating: 0, count: 512)
                 _ = Darwin.recv(clientFD, &reqBuf, reqBuf.count, 0)
 
-                self.payloadLock.lock()
-                let body = self.latestPayloadData
-                self.payloadLock.unlock()
+                let body = state.readPayload()
 
                 let header = "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
                 var response = Data(header.utf8)

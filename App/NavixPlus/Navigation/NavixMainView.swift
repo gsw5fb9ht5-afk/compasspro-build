@@ -99,9 +99,10 @@ struct NavixMainView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             mainContainer
         }
+        .navigationViewStyle(.stack)
     }
 
     @ViewBuilder

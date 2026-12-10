@@ -915,7 +915,7 @@ final class RouteSimulationEngine: ObservableObject {
                     let stitched = c1 + Array(c2.dropFirst())
                     let score = self.overlapRatio(coords: stitched, against: existingSampled)
                     if score < baselineOverlap - 0.15 {
-                        self.applyRoadGeometry(segmentID: segID, coords: stitched, distance: totalDist, isReverse: false)
+                        self.applyRoadGeometry(segmentID: segmentID, coords: stitched, distance: totalDist, isReverse: false)
                     }
                 }
             }
