@@ -1,8 +1,0 @@
-Navix.xcodeproj/xcuserdata/*
-Navix.xcodeproj/project.xcworkspace/xcuserdata/*
-Navix.xcodeproj/xcuserdata/
-Navix.xcodeproj/project.xcworkspace/xcuserdata/
-**/.DS_Store
-build/*
-build/
-*.entitlements

@@ -1,0 +1,42 @@
+name: Build Navix+ V4 (Roothide Per-App)
+
+on:
+  push:
+    branches: [ v4-roothide ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Environment Info
+        run: |
+          xcodebuild -version
+          xcrun --version
+
+      - name: Install prebuilt ldid
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          ARCH=$(uname -m)
+          if [ "$ARCH" = "arm64" ]; then
+            LDID_URL="https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_arm64"
+          else
+            LDID_URL="https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64"
+          fi
+          curl -fsSL "$LDID_URL" -o "$HOME/.local/bin/ldid"
+          chmod +x "$HOME/.local/bin/ldid"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build Roothide .deb
+        run: |
+          chmod +x build_roothide_deb.sh
+          ./build_roothide_deb.sh
+
+      - name: Upload Roothide DEB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NavixPlus-Roothide-Deb
+          path: build/NavixPlus-Roothide.deb

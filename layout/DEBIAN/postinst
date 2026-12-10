@@ -1,0 +1,17 @@
+#!/bin/sh
+
+if [ -f "/usr/libexec/mapcachesync" ]; then
+    chown 0:0 "/usr/libexec/mapcachesync"
+    chmod 4755 "/usr/libexec/mapcachesync"
+fi
+
+if [ -f "/Library/MobileSubstrate/DynamicLibraries/CoreMapCache.plist" ]; then
+    chown 0:0 "/Library/MobileSubstrate/DynamicLibraries/CoreMapCache.plist"
+    chmod 0644 "/Library/MobileSubstrate/DynamicLibraries/CoreMapCache.plist"
+fi
+
+if [ -d "/Applications/NavixPlus.app" ]; then
+    uicache -p "/Applications/NavixPlus.app" || uicache -a || true
+fi
+
+exit 0

@@ -1,0 +1,402 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000012B50000100000001 /* NavixPlusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000012B50000100000001 /* NavixPlusApp.swift */; };
+		A10000022B50000100000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000022B50000100000001 /* ContentView.swift */; };
+		A10000032B50000100000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000032B50000100000001 /* Assets.xcassets */; };
+		A10000042B50000100000001 /* UIHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000042B50000100000001 /* UIHelpers.swift */; };
+		A10000052B50000100000001 /* InstalledAppsProvider.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000052B50000100000001 /* InstalledAppsProvider.m */; };
+		A10000062B50000100000001 /* RootSpawnBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = B10000062B50000100000001 /* RootSpawnBridge.m */; };
+		A10000072B50000100000001 /* BookmarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000072B50000100000001 /* BookmarkStore.swift */; };
+		A10000082B50000100000001 /* BookmarkSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000082B50000100000001 /* BookmarkSheetView.swift */; };
+		A10000092B50000100000001 /* NavixStateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000092B50000100000001 /* NavixStateStore.swift */; };
+		A10000102B50000100000001 /* RoothideIPCBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000102B50000100000001 /* RoothideIPCBridge.swift */; };
+		A10000112B50000100000001 /* LocationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000112B50000100000001 /* LocationBridge.swift */; };
+		A10000122B50000100000001 /* RouteSimulationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000122B50000100000001 /* RouteSimulationEngine.swift */; };
+		A10000132B50000100000001 /* NavixMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000132B50000100000001 /* NavixMapView.swift */; };
+		A10000142B50000100000001 /* SegmentSpeedSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000142B50000100000001 /* SegmentSpeedSheet.swift */; };
+		A10000152B50000100000001 /* AppSelectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000152B50000100000001 /* AppSelectorView.swift */; };
+		A10000162B50000100000001 /* NavixMainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000162B50000100000001 /* NavixMainView.swift */; };
+		7969F91A2B5E57DE0010DBE5 /* AlertKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7969F9192B5E57DE0010DBE5 /* AlertKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		FAA456D12B265FEA00FC7287 /* NavixPlus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NavixPlus.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000012B50000100000001 /* NavixPlusApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavixPlusApp.swift; sourceTree = "<group>"; };
+		B10000022B50000100000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B10000032B50000100000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000042B50000100000001 /* UIHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIHelpers.swift; sourceTree = "<group>"; };
+		B10000052B50000100000001 /* InstalledAppsProvider.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = InstalledAppsProvider.m; sourceTree = "<group>"; };
+		B10000062B50000100000001 /* RootSpawnBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = RootSpawnBridge.m; sourceTree = "<group>"; };
+		B10000072B50000100000001 /* BookmarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkStore.swift; sourceTree = "<group>"; };
+		B10000082B50000100000001 /* BookmarkSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkSheetView.swift; sourceTree = "<group>"; };
+		B10000092B50000100000001 /* NavixStateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavixStateStore.swift; sourceTree = "<group>"; };
+		B10000102B50000100000001 /* RoothideIPCBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoothideIPCBridge.swift; sourceTree = "<group>"; };
+		B10000112B50000100000001 /* LocationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationBridge.swift; sourceTree = "<group>"; };
+		B10000122B50000100000001 /* RouteSimulationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteSimulationEngine.swift; sourceTree = "<group>"; };
+		B10000132B50000100000001 /* NavixMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavixMapView.swift; sourceTree = "<group>"; };
+		B10000142B50000100000001 /* SegmentSpeedSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentSpeedSheet.swift; sourceTree = "<group>"; };
+		B10000152B50000100000001 /* AppSelectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSelectorView.swift; sourceTree = "<group>"; };
+		B10000162B50000100000001 /* NavixMainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavixMainView.swift; sourceTree = "<group>"; };
+		B10000172B50000100000001 /* NavixPlus-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "NavixPlus-Bridging-Header.h"; sourceTree = "<group>"; };
+		B10000182B50000100000001 /* NavixPlus.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NavixPlus.entitlements; sourceTree = "<group>"; };
+		B10000192B50000100000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000202B50000100000001 /* InstalledAppsProvider.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = InstalledAppsProvider.h; sourceTree = "<group>"; };
+		B10000212B50000100000001 /* RootSpawnBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RootSpawnBridge.h; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		FAA456CE2B265FEA00FC7287 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7969F91A2B5E57DE0010DBE5 /* AlertKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		FAA456C82B265FEA00FC7287 = {
+			isa = PBXGroup;
+			children = (
+				C10000012B50000100000001 /* NavixPlus */,
+				FAA456D22B265FEA00FC7287 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FAA456D22B265FEA00FC7287 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FAA456D12B265FEA00FC7287 /* NavixPlus.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C10000012B50000100000001 /* NavixPlus */ = {
+			isa = PBXGroup;
+			children = (
+				B10000182B50000100000001 /* NavixPlus.entitlements */,
+				B10000192B50000100000001 /* Info.plist */,
+				B10000012B50000100000001 /* NavixPlusApp.swift */,
+				B10000022B50000100000001 /* ContentView.swift */,
+				B10000172B50000100000001 /* NavixPlus-Bridging-Header.h */,
+				C10000022B50000100000001 /* Helpers */,
+				C10000032B50000100000001 /* Bookmarks */,
+				C10000042B50000100000001 /* Navigation */,
+				B10000032B50000100000001 /* Assets.xcassets */,
+			);
+			path = NavixPlus;
+			sourceTree = "<group>";
+		};
+		C10000022B50000100000001 /* Helpers */ = {
+			isa = PBXGroup;
+			children = (
+				B10000042B50000100000001 /* UIHelpers.swift */,
+				B10000202B50000100000001 /* InstalledAppsProvider.h */,
+				B10000052B50000100000001 /* InstalledAppsProvider.m */,
+				B10000212B50000100000001 /* RootSpawnBridge.h */,
+				B10000062B50000100000001 /* RootSpawnBridge.m */,
+			);
+			path = Helpers;
+			sourceTree = "<group>";
+		};
+		C10000032B50000100000001 /* Bookmarks */ = {
+			isa = PBXGroup;
+			children = (
+				B10000072B50000100000001 /* BookmarkStore.swift */,
+				B10000082B50000100000001 /* BookmarkSheetView.swift */,
+			);
+			path = Bookmarks;
+			sourceTree = "<group>";
+		};
+		C10000042B50000100000001 /* Navigation */ = {
+			isa = PBXGroup;
+			children = (
+				B10000092B50000100000001 /* NavixStateStore.swift */,
+				B10000102B50000100000001 /* RoothideIPCBridge.swift */,
+				B10000112B50000100000001 /* LocationBridge.swift */,
+				B10000122B50000100000001 /* RouteSimulationEngine.swift */,
+				B10000132B50000100000001 /* NavixMapView.swift */,
+				B10000142B50000100000001 /* SegmentSpeedSheet.swift */,
+				B10000152B50000100000001 /* AppSelectorView.swift */,
+				B10000162B50000100000001 /* NavixMainView.swift */,
+			);
+			path = Navigation;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		FAA456D02B265FEA00FC7287 /* NavixPlus */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FAA456F52B265FED00FC7287 /* Build configuration list for PBXNativeTarget "NavixPlus" */;
+			buildPhases = (
+				FAA456CD2B265FEA00FC7287 /* Sources */,
+				FAA456CE2B265FEA00FC7287 /* Frameworks */,
+				FAA456CF2B265FEA00FC7287 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NavixPlus;
+			packageProductDependencies = (
+				7969F9192B5E57DE0010DBE5 /* AlertKit */,
+			);
+			productName = NavixPlus;
+			productReference = FAA456D12B265FEA00FC7287 /* NavixPlus.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		FAA456C92B265FEA00FC7287 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1510;
+				LastUpgradeCheck = 1510;
+				TargetAttributes = {
+					FAA456D02B265FEA00FC7287 = {
+						CreatedOnToolsVersion = 15.0.1;
+					};
+				};
+			};
+			buildConfigurationList = FAA456CC2B265FEA00FC7287 /* Build configuration list for PBXProject "NavixPlus" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = vi;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				vi,
+				en,
+				Base,
+			);
+			mainGroup = FAA456C82B265FEA00FC7287;
+			packageReferences = (
+				7969F9182B5E57DE0010DBE5 /* XCRemoteSwiftPackageReference "AlertKit" */,
+			);
+			productRefGroup = FAA456D22B265FEA00FC7287 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				FAA456D02B265FEA00FC7287 /* NavixPlus */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		FAA456CF2B265FEA00FC7287 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000032B50000100000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		FAA456CD2B265FEA00FC7287 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000012B50000100000001 /* NavixPlusApp.swift in Sources */,
+				A10000022B50000100000001 /* ContentView.swift in Sources */,
+				A10000042B50000100000001 /* UIHelpers.swift in Sources */,
+				A10000052B50000100000001 /* InstalledAppsProvider.m in Sources */,
+				A10000062B50000100000001 /* RootSpawnBridge.m in Sources */,
+				A10000072B50000100000001 /* BookmarkStore.swift in Sources */,
+				A10000082B50000100000001 /* BookmarkSheetView.swift in Sources */,
+				A10000092B50000100000001 /* NavixStateStore.swift in Sources */,
+				A10000102B50000100000001 /* RoothideIPCBridge.swift in Sources */,
+				A10000112B50000100000001 /* LocationBridge.swift in Sources */,
+				A10000122B50000100000001 /* RouteSimulationEngine.swift in Sources */,
+				A10000132B50000100000001 /* NavixMapView.swift in Sources */,
+				A10000142B50000100000001 /* SegmentSpeedSheet.swift in Sources */,
+				A10000152B50000100000001 /* AppSelectorView.swift in Sources */,
+				A10000162B50000100000001 /* NavixMainView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		FAA456F32B265FED00FC7287 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		FAA456F42B265FED00FC7287 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		FAA456F62B265FED00FC7287 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = NavixPlus/NavixPlus.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NavixPlus/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Navix+";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Navix+ sử dụng định vị để hiển thị bản đồ và điểm xuất phát hiện tại.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Navix+ sử dụng định vị để hiển thị bản đồ và điểm xuất phát hiện tại.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Navix+ sử dụng định vị để hiển thị bản đồ và điểm xuất phát hiện tại.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = NO;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.navixplus.atlas;
+				PRODUCT_NAME = NavixPlus;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "NavixPlus/NavixPlus-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FAA456F72B265FED00FC7287 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = NavixPlus/NavixPlus.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NavixPlus/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Navix+";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Navix+ sử dụng định vị để hiển thị bản đồ và điểm xuất phát hiện tại.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "Navix+ sử dụng định vị để hiển thị bản đồ và điểm xuất phát hiện tại.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Navix+ sử dụng định vị để hiển thị bản đồ và điểm xuất phát hiện tại.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = NO;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.navixplus.atlas;
+				PRODUCT_NAME = NavixPlus;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "NavixPlus/NavixPlus-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		FAA456CC2B265FEA00FC7287 /* Build configuration list for PBXProject "NavixPlus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FAA456F32B265FED00FC7287 /* Debug */,
+				FAA456F42B265FED00FC7287 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FAA456F52B265FED00FC7287 /* Build configuration list for PBXNativeTarget "NavixPlus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FAA456F62B265FED00FC7287 /* Debug */,
+				FAA456F72B265FED00FC7287 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		7969F9182B5E57DE0010DBE5 /* XCRemoteSwiftPackageReference "AlertKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparrowcode/AlertKit";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.1.8;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7969F9192B5E57DE0010DBE5 /* AlertKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7969F9182B5E57DE0010DBE5 /* XCRemoteSwiftPackageReference "AlertKit" */;
+			productName = AlertKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = FAA456C92B265FEA00FC7287 /* Project object */;
+}
