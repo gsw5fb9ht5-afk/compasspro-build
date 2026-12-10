@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface InstalledAppsProvider : NSObject
 + (NSArray<InstalledAppInfo *> *)fetchInstalledApps;
++ (NSArray<InstalledAppInfo *> *)fetchInstalledAppsWithScale:(CGFloat)scale;
 + (BOOL)openApplicationWithBundleID:(NSString *)bundleID;
 @end
 

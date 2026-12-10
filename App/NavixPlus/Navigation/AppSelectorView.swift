@@ -162,6 +162,7 @@ struct AppSelectorView: View {
                 loadAppsIfNeeded()
             }
         }
+        .navigationViewStyle(.stack)
     }
 
     private var statusHeaderCard: some View {
@@ -305,8 +306,9 @@ struct AppSelectorView: View {
 
     private func loadAppsIfNeeded() {
         guard installedApps.isEmpty else { return }
+        let scale = UIScreen.main.scale
         DispatchQueue.global(qos: .userInitiated).async {
-            let fetched = InstalledAppsProvider.fetchInstalledApps()
+            let fetched = InstalledAppsProvider.fetchInstalledApps(withScale: scale)
             DispatchQueue.main.async {
                 self.installedApps = fetched
                 self.isLoading = false

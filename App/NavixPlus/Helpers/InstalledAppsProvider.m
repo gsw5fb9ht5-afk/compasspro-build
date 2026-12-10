@@ -16,6 +16,11 @@
 @implementation InstalledAppsProvider
 
 + (NSArray<InstalledAppInfo *> *)fetchInstalledApps {
+    return [self fetchInstalledAppsWithScale:2.0];
+}
+
++ (NSArray<InstalledAppInfo *> *)fetchInstalledAppsWithScale:(CGFloat)scale {
+    CGFloat safeScale = (scale >= 1.0 && scale <= 4.0) ? scale : 2.0;
     NSBundle *csBundle = [NSBundle bundleWithPath:@"/System/Library/Frameworks/CoreServices.framework"];
     [csBundle load];
 
@@ -37,7 +42,6 @@
     NSArray *proxies = ((NSArray *(*)(id, SEL))objc_msgSend)(workspace, allAppsSel);
     NSMutableArray<InstalledAppInfo *> *result = [NSMutableArray array];
     NSString *selfBundleID = [[NSBundle mainBundle] bundleIdentifier] ?: @"com.navixplus.atlas";
-    CGFloat scale = [UIScreen mainScreen].scale;
 
     SEL idSel = NSSelectorFromString(@"applicationIdentifier");
     SEL nameSel = NSSelectorFromString(@"localizedName");
@@ -45,35 +49,41 @@
     SEL iconSel = @selector(_applicationIconImageForBundleIdentifier:format:scale:);
 
     for (id proxy in proxies) {
-        if (![proxy respondsToSelector:idSel]) continue;
-        NSString *bid = ((NSString *(*)(id, SEL))objc_msgSend)(proxy, idSel);
-        if (!bid || bid.length == 0 || [bid isEqualToString:selfBundleID]) continue;
+        @autoreleasepool {
+            @try {
+                if (![proxy respondsToSelector:idSel]) continue;
+                NSString *bid = ((NSString *(*)(id, SEL))objc_msgSend)(proxy, idSel);
+                if (!bid || bid.length == 0 || [bid isEqualToString:selfBundleID]) continue;
 
-        NSString *appType = @"User";
-        if ([proxy respondsToSelector:typeSel]) {
-            appType = ((NSString *(*)(id, SEL))objc_msgSend)(proxy, typeSel) ?: @"User";
-        }
-        if ([appType isEqualToString:@"Hidden"] || [appType isEqualToString:@"Internal"]) {
-            continue;
-        }
+                NSString *appType = @"User";
+                if ([proxy respondsToSelector:typeSel]) {
+                    appType = ((NSString *(*)(id, SEL))objc_msgSend)(proxy, typeSel) ?: @"User";
+                }
+                if ([appType isEqualToString:@"Hidden"] || [appType isEqualToString:@"Internal"]) {
+                    continue;
+                }
 
-        NSString *name = bid;
-        if ([proxy respondsToSelector:nameSel]) {
-            NSString *locName = ((NSString *(*)(id, SEL))objc_msgSend)(proxy, nameSel);
-            if (locName && locName.length > 0) {
-                name = locName;
+                NSString *name = bid;
+                if ([proxy respondsToSelector:nameSel]) {
+                    NSString *locName = ((NSString *(*)(id, SEL))objc_msgSend)(proxy, nameSel);
+                    if (locName && locName.length > 0) {
+                        name = locName;
+                    }
+                }
+
+                InstalledAppInfo *info = [[InstalledAppInfo alloc] init];
+                info.bundleIdentifier = bid;
+                info.displayName = name;
+                info.isSystemApp = ![appType isEqualToString:@"User"];
+
+                if ([UIImage respondsToSelector:iconSel]) {
+                    info.icon = [UIImage _applicationIconImageForBundleIdentifier:bid format:2 scale:safeScale];
+                }
+                [result addObject:info];
+            } @catch (NSException *ignored) {
+                continue;
             }
         }
-
-        InstalledAppInfo *info = [[InstalledAppInfo alloc] init];
-        info.bundleIdentifier = bid;
-        info.displayName = name;
-        info.isSystemApp = ![appType isEqualToString:@"User"];
-
-        if ([UIImage respondsToSelector:iconSel]) {
-            info.icon = [UIImage _applicationIconImageForBundleIdentifier:bid format:2 scale:scale];
-        }
-        [result addObject:info];
     }
 
     [result sortUsingComparator:^NSComparisonResult(InstalledAppInfo *a, InstalledAppInfo *b) {

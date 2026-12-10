@@ -130,9 +130,9 @@ struct NavixMapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let mapView = MKMapView()
         mapView.delegate = context.coordinator
+        mapView.mapType = .standard
         mapView.showsUserLocation = true
-        mapView.layer.cornerRadius = 15
-        mapView.layer.masksToBounds = true
+        mapView.showsCompass = false
 
         if let initialCoord = LocationBridge.effectiveCurrentCoordinate {
             let region = MKCoordinateRegion(center: initialCoord, latitudinalMeters: 600, longitudinalMeters: 600)
@@ -141,8 +141,8 @@ struct NavixMapView: UIViewRepresentable {
         } else {
             let vnRegion = MKCoordinateRegion(
                 center: DeviceLocationManager.vietnamFallbackCoordinate,
-                latitudinalMeters: 900_000,
-                longitudinalMeters: 900_000
+                latitudinalMeters: 16_000,
+                longitudinalMeters: 16_000
             )
             mapView.setRegion(vnRegion, animated: false)
         }
@@ -178,6 +178,17 @@ struct NavixMapView: UIViewRepresentable {
                 setRegionProgrammatically(
                     mapView,
                     region: MKCoordinateRegion(center: devLoc, latitudinalMeters: 600, longitudinalMeters: 600),
+                    coordinator: context.coordinator,
+                    animated: true
+                )
+            } else {
+                setRegionProgrammatically(
+                    mapView,
+                    region: MKCoordinateRegion(
+                        center: DeviceLocationManager.vietnamFallbackCoordinate,
+                        latitudinalMeters: 16_000,
+                        longitudinalMeters: 16_000
+                    ),
                     coordinator: context.coordinator,
                     animated: true
                 )

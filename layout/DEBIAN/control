@@ -1,6 +1,6 @@
 Package: com.navixplus.atlas
 Name: Navix+
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm64e
 Description: Điều phối GPS chọn lọc theo từng ứng dụng cho Dopamine-roothide.
 Maintainer: Navix+

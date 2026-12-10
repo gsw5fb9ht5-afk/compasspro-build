@@ -99,10 +99,7 @@ struct NavixMainView: View {
     }
 
     var body: some View {
-        NavigationView {
-            mainContainer
-        }
-        .navigationViewStyle(.stack)
+        mainContainer
     }
 
     @ViewBuilder
@@ -132,7 +129,7 @@ struct NavixMainView: View {
                     routeEngine.fallbackMapCenter = region.center
                 }
             )
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea()
             .onAppear {
                 DeviceLocationManager.shared.requestAndStart()
                 restoreSessionIfNeededOnce()
@@ -149,7 +146,13 @@ struct NavixMainView: View {
             }
 
             VStack(spacing: 8) {
-                searchBarView
+                topHeaderBar
+
+                HStack(spacing: 8) {
+                    searchBarView
+                    appTargetButton
+                }
+                .padding(.horizontal, 12)
 
                 if isSearchFocused && !searchManager.searchResults.isEmpty {
                     searchResultsDropdown
@@ -163,7 +166,7 @@ struct NavixMainView: View {
                     noAppSelectedBanner
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, 6)
 
             // Right Floating Camera Controls
             VStack {
@@ -192,6 +195,7 @@ struct NavixMainView: View {
                         Button {
                             impactHaptic(.medium)
                             routeEngine.isFollowingCamera = false
+                            DeviceLocationManager.shared.requestAndStart()
                             userLocationTrigger += 1
                         } label: {
                             Image(systemName: "location.fill")
@@ -290,84 +294,116 @@ struct NavixMainView: View {
         .sheet(isPresented: $showSegmentSheet) {
             SegmentSpeedSheet(routeEngine: routeEngine)
         }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Picker("Chế độ", selection: $mode) {
-                    ForEach(NavixMode.allCases) { m in
-                        Text(m.rawValue).tag(m)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 156)
-            }
+    }
 
-            ToolbarItem(placement: .navigationBarTrailing) {
-                HStack(spacing: 6) {
-                    // Per-app target selector button with live count badge
+    private var topHeaderBar: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                ForEach(NavixMode.allCases) { m in
+                    let isSelected = (mode == m)
                     Button {
-                        showAppSelectorSheet = true
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "apps.iphone")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(ipcBridge.enabledAppCount > 0 ? .white : .blue)
-                                .frame(width: 34, height: 34)
-                                .background(ipcBridge.enabledAppCount > 0 ? Color.green : Color(.systemGray6))
-                                .clipShape(Circle())
-
-                            if ipcBridge.enabledAppCount > 0 {
-                                Text("\(ipcBridge.enabledAppCount)")
-                                    .font(.system(size: 9, weight: .black))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Color.blue)
-                                    .clipShape(Capsule())
-                                    .offset(x: 4, y: -3)
-                            }
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            mode = m
                         }
-                    }
-
-                    Button(action: showManualCoordAlert) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.blue)
-                            .frame(width: 34, height: 34)
-                            .background(Color(.systemGray6))
-                            .clipShape(Circle())
-                    }
-
-                    Button(action: showAltitudeAlert) {
-                        Image(systemName: "mountain.2.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.blue)
-                            .frame(width: 34, height: 34)
-                            .background(Color(.systemGray6))
-                            .clipShape(Circle())
-                    }
-
-                    Button {
-                        showBookmarkSheet = true
                     } label: {
-                        Image(systemName: "bookmark.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.blue)
-                            .frame(width: 34, height: 34)
-                            .background(Color(.systemGray6))
-                            .clipShape(Circle())
+                        Text(m.rawValue)
+                            .font(.system(size: 12.5, weight: isSelected ? .bold : .medium))
+                            .foregroundColor(isSelected ? .primary : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule()
+                                    .fill(isSelected ? Color(UIColor.systemBackground) : Color.clear)
+                                    .shadow(color: isSelected ? Color.black.opacity(0.14) : .clear, radius: 2, x: 0, y: 1)
+                            )
                     }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(3)
+            .background(
+                Capsule()
+                    .fill(Color(UIColor.secondarySystemGroupedBackground).opacity(0.95))
+                    .shadow(color: Color.black.opacity(0.15), radius: 5, x: 0, y: 2)
+            )
 
-                    Button {
-                        triggerStopGPS()
-                    } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 34, height: 34)
-                            .background(Color.red)
-                            .clipShape(Circle())
-                            .shadow(color: Color.red.opacity(0.35), radius: 3, x: 0, y: 1)
-                    }
+            Spacer(minLength: 4)
+
+            HStack(spacing: 6) {
+                Button(action: showManualCoordAlert) {
+                    Image(systemName: "mappin.and.ellipse")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.blue)
+                        .frame(width: 34, height: 34)
+                        .background(Color(UIColor.secondarySystemGroupedBackground).opacity(0.95))
+                        .clipShape(Circle())
+                        .shadow(color: Color.black.opacity(0.14), radius: 4, x: 0, y: 2)
+                }
+
+                Button(action: showAltitudeAlert) {
+                    Image(systemName: "mountain.2.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.blue)
+                        .frame(width: 34, height: 34)
+                        .background(Color(UIColor.secondarySystemGroupedBackground).opacity(0.95))
+                        .clipShape(Circle())
+                        .shadow(color: Color.black.opacity(0.14), radius: 4, x: 0, y: 2)
+                }
+
+                Button {
+                    showBookmarkSheet = true
+                } label: {
+                    Image(systemName: "bookmark.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.blue)
+                        .frame(width: 34, height: 34)
+                        .background(Color(UIColor.secondarySystemGroupedBackground).opacity(0.95))
+                        .clipShape(Circle())
+                        .shadow(color: Color.black.opacity(0.14), radius: 4, x: 0, y: 2)
+                }
+
+                Button {
+                    triggerStopGPS()
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.red)
+                        .clipShape(Circle())
+                        .shadow(color: Color.red.opacity(0.35), radius: 4, x: 0, y: 2)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private var appTargetButton: some View {
+        Button {
+            showAppSelectorSheet = true
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "apps.iphone")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(ipcBridge.enabledAppCount > 0 ? .white : .blue)
+                    .frame(width: 40, height: 40)
+                    .background(
+                        Circle()
+                            .fill(ipcBridge.enabledAppCount > 0 ? Color.green : Color(UIColor.secondarySystemGroupedBackground).opacity(0.96))
+                            .shadow(color: Color.black.opacity(0.15), radius: 5, x: 0, y: 2)
+                    )
+
+                if ipcBridge.enabledAppCount > 0 {
+                    Text("\(ipcBridge.enabledAppCount)")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.blue)
+                        .clipShape(Capsule())
+                        .offset(x: 4, y: -4)
                 }
             }
         }
@@ -417,14 +453,12 @@ struct NavixMainView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
+                .fill(Color(UIColor.secondarySystemGroupedBackground).opacity(0.96))
                 .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 3)
         )
-        .padding(.leading, 16)
-        .padding(.trailing, 68)
     }
 
     private var searchResultsDropdown: some View {
@@ -479,8 +513,7 @@ struct NavixMainView: View {
                 .fill(Color(UIColor.secondarySystemGroupedBackground))
                 .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: 4)
         )
-        .padding(.leading, 16)
-        .padding(.trailing, 68)
+        .padding(.horizontal, 12)
     }
 
     private func selectSearchResult(_ item: MKMapItem) {
@@ -510,10 +543,10 @@ struct NavixMainView: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
+                .fill(Color(UIColor.secondarySystemGroupedBackground).opacity(0.96))
                 .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 2)
         )
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
     }
 
     private var noAppSelectedBanner: some View {
@@ -523,23 +556,25 @@ struct NavixMainView: View {
             HStack(spacing: 8) {
                 Image(systemName: "apps.iphone.badge.plus")
                     .foregroundColor(.orange)
-                Text("Chưa chọn app Fake GPS — Bấm để chọn app mục tiêu")
+                Text("Chưa chọn app Fake GPS — Bấm để chọn app")
                     .font(.caption.bold())
                     .foregroundColor(.primary)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
                     .font(.caption2.bold())
                     .foregroundColor(.secondary)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color(UIColor.secondarySystemGroupedBackground))
+                    .fill(Color(UIColor.secondarySystemGroupedBackground).opacity(0.96))
                     .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 2)
             )
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
     }
 
     @ViewBuilder
@@ -575,10 +610,10 @@ struct NavixMainView: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color(UIColor.secondarySystemGroupedBackground))
+                .fill(Color(UIColor.secondarySystemGroupedBackground).opacity(0.96))
                 .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 2)
         )
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
     }
 
     @ViewBuilder

@@ -57,6 +57,7 @@ struct BookmarkSheetView: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
     }
 
     private var placesList: some View {

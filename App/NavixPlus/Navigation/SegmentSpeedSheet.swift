@@ -69,6 +69,7 @@ struct SegmentSpeedSheet: View {
                 reloadSnapshot()
             }
         }
+        .navigationViewStyle(.stack)
     }
 
     private func reloadSnapshot() {
