@@ -72,6 +72,8 @@ final class RouteSimulationEngine: ObservableObject {
     private var hasFinishedLeadIn: Bool = false
     private var routeGeneration: UInt64 = 0
     private var tickSaveCounter: Int = 0
+    private var lastDispatchedCoordinate: CLLocationCoordinate2D? = nil
+    private var hasValidCourse: Bool = false
 
     private let tickIntervalSeconds: Double = 1.0
     private let cornerLookaheadMeters: Double = 40.0
@@ -380,13 +382,22 @@ final class RouteSimulationEngine: ObservableObject {
         currentSpeedKmh = globalBaseSpeedKmh
 
         if wasSimulating, let current = currentCoordinate {
-            sendSimulatedLocation(coordinate: current, course: 0.0, speed: 0.0)
+            let loc = CLLocation(
+                coordinate: current,
+                altitude: simulationAltitude,
+                horizontalAccuracy: RealismProfile.nextHorizontalAccuracy(),
+                verticalAccuracy: RealismProfile.nextVerticalAccuracy(),
+                timestamp: Date()
+            )
+            LocationSimulationManager.startSingleLocation(loc, enableDrift: true)
             persistedIsSingleSimulating = true
             persistedSingleCoord = current
+            RouteKeepAlive.shared.start()
+        } else {
+            RouteKeepAlive.shared.stop()
         }
 
         resetRouteArraysAndCursors()
-        RouteKeepAlive.shared.stop()
         persistState(immediate: true)
     }
 
@@ -401,14 +412,23 @@ final class RouteSimulationEngine: ObservableObject {
         let finalCoord = currentCoordinate ?? waypoints.last?.coordinate
         if let final = finalCoord {
             currentCoordinate = final
-            sendSimulatedLocation(coordinate: final, course: 0.0, speed: 0.0)
+            let loc = CLLocation(
+                coordinate: final,
+                altitude: simulationAltitude,
+                horizontalAccuracy: RealismProfile.nextHorizontalAccuracy(),
+                verticalAccuracy: RealismProfile.nextVerticalAccuracy(),
+                timestamp: Date()
+            )
+            LocationSimulationManager.startSingleLocation(loc, enableDrift: true)
             persistedIsSingleSimulating = true
             persistedSingleCoord = final
             persistedSingleTitle = "Điểm dừng cuối"
+            RouteKeepAlive.shared.start()
+        } else {
+            RouteKeepAlive.shared.stop()
         }
 
         resetRouteArraysAndCursors()
-        RouteKeepAlive.shared.stop()
         persistState(immediate: true)
     }
 
@@ -1087,10 +1107,21 @@ final class RouteSimulationEngine: ObservableObject {
         isPaused = false
         persistedMode = .route
         persistedIsSingleSimulating = false
+        lastDispatchedCoordinate = nil
+        hasValidCourse = false
 
-        if let initialCoord = currentActiveCoordinates().first ?? leadInStartCoordinate ?? waypoints.first?.coordinate {
+        let initCoords = currentActiveCoordinates()
+        if initCoords.count >= 2, distanceBetween(initCoords[0], initCoords[1]) >= 0.5 {
+            currentCourse = calculateBearing(from: initCoords[0], to: initCoords[1])
+            hasValidCourse = true
+        } else {
+            currentCourse = 0.0
+        }
+
+        if let initialCoord = initCoords.first ?? leadInStartCoordinate ?? waypoints.first?.coordinate {
             currentCoordinate = initialCoord
-            sendSimulatedLocation(coordinate: initialCoord, course: currentCourse, speed: 0.0)
+            lastDispatchedCoordinate = initialCoord
+            sendSimulatedLocation(coordinate: initialCoord, course: -1.0, speed: 0.0)
         }
 
         startTimer()
@@ -1105,7 +1136,7 @@ final class RouteSimulationEngine: ObservableObject {
         pausedReason = reason
         stopTimer()
         if let cur = currentCoordinate {
-            sendSimulatedLocation(coordinate: cur, course: currentCourse, speed: 0.0)
+            sendSimulatedLocation(coordinate: cur, course: -1.0, speed: 0.0)
         }
         RouteKeepAlive.shared.stop()
         persistState(immediate: true)
@@ -1136,6 +1167,8 @@ final class RouteSimulationEngine: ObservableObject {
         hasFinishedLeadIn = false
         currentCoordinate = nil
         currentCourse = 0.0
+        lastDispatchedCoordinate = nil
+        hasValidCourse = false
         persistedIsSingleSimulating = false
         persistedSingleCoord = nil
         updateETA()
@@ -1153,15 +1186,24 @@ final class RouteSimulationEngine: ObservableObject {
         currentSpeedKmh = 0.0
         progressPercent = 1.0
         distanceCoveredMeters = totalDistanceMeters
+        lastDispatchedCoordinate = nil
+        hasValidCourse = false
 
         if let destination = coord ?? waypoints.last?.coordinate {
             currentCoordinate = destination
-            sendSimulatedLocation(coordinate: destination, course: 0.0, speed: 0.0)
+            let destLoc = CLLocation(
+                coordinate: destination,
+                altitude: simulationAltitude,
+                horizontalAccuracy: RealismProfile.nextHorizontalAccuracy(),
+                verticalAccuracy: RealismProfile.nextVerticalAccuracy(),
+                timestamp: Date()
+            )
+            LocationSimulationManager.startSingleLocation(destLoc, enableDrift: true)
             persistedIsSingleSimulating = true
             persistedSingleCoord = destination
         }
         updateETA()
-        RouteKeepAlive.shared.stop()
+        RouteKeepAlive.shared.start()
         persistState(immediate: true)
     }
 
@@ -1287,8 +1329,12 @@ final class RouteSimulationEngine: ObservableObject {
         let subDist = max(0.1, distanceBetween(pA, pB))
         let fraction = min(1.0, max(0.0, distanceAlongSubSegment / subDist))
 
-        let targetDrift = Double.random(in: -2.0...2.0)
-        currentLateralOffset = max(-2.0, min(2.0, (currentLateralOffset * 0.85) + (targetDrift * 0.15)))
+        if subDist >= 10.0 {
+            let targetDrift = Double.random(in: -1.1...1.1)
+            currentLateralOffset = max(-1.1, min(1.1, (currentLateralOffset * 0.85) + (targetDrift * 0.15)))
+        } else {
+            currentLateralOffset *= 0.5
+        }
 
         let computedCoord = computeInterpolatedCoordinate(
             from: pA,
@@ -1296,12 +1342,36 @@ final class RouteSimulationEngine: ObservableObject {
             fraction: fraction,
             lateralOffsetMeters: currentLateralOffset
         )
-        let bearing = calculateBearing(from: pA, to: pB)
 
+        let rawBearing: Double
+        let actualSpeedMps: Double
+        if let prev = lastDispatchedCoordinate {
+            let movedMeters = distanceBetween(prev, computedCoord)
+            if movedMeters >= 0.8 {
+                rawBearing = calculateBearing(from: prev, to: computedCoord)
+                actualSpeedMps = max(0.5, min(speedMps * 1.35, movedMeters / tickIntervalSeconds))
+            } else {
+                rawBearing = calculateBearing(from: pA, to: pB)
+                actualSpeedMps = speedMps
+            }
+        } else {
+            rawBearing = calculateBearing(from: pA, to: pB)
+            actualSpeedMps = speedMps
+        }
+
+        let smoothedBearing: Double
+        if hasValidCourse {
+            smoothedBearing = smoothBearing(from: currentCourse, to: rawBearing, alpha: 0.42)
+        } else {
+            smoothedBearing = rawBearing
+            hasValidCourse = true
+        }
+
+        lastDispatchedCoordinate = computedCoord
         currentSpeedKmh = speedKmh
         currentCoordinate = computedCoord
-        currentCourse = bearing
-        sendSimulatedLocation(coordinate: computedCoord, course: bearing, speed: speedMps)
+        currentCourse = smoothedBearing
+        sendSimulatedLocation(coordinate: computedCoord, course: smoothedBearing, speed: actualSpeedMps)
 
         if activeLapTotalDistanceMeters > 0 {
             progressPercent = min(1.0, distanceCoveredMeters / activeLapTotalDistanceMeters)
@@ -1701,7 +1771,7 @@ final class RouteSimulationEngine: ObservableObject {
             isPaused = true
             pausedReason = snap.pausedReason ?? "Đã khôi phục phiên trước — Bấm Tiếp tục để chạy"
             if let cur = currentCoordinate {
-                sendSimulatedLocation(coordinate: cur, course: currentCourse, speed: 0.0)
+                sendSimulatedLocation(coordinate: cur, course: -1.0, speed: 0.0)
             }
             didRestoreFromCrash = true
         } else if snap.isSinglePointSimulating, let single = snap.singlePointCoordinate?.clCoordinate {
@@ -1789,6 +1859,12 @@ final class RouteSimulationEngine: ObservableObject {
         let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
         let degrees = atan2(y, x) * 180.0 / .pi
         return (degrees + 360.0).truncatingRemainder(dividingBy: 360.0)
+    }
+
+    private func smoothBearing(from current: Double, to target: Double, alpha: Double) -> Double {
+        let diff = ((target - current + 540.0).truncatingRemainder(dividingBy: 360.0)) - 180.0
+        let next = current + diff * alpha
+        return (next + 360.0).truncatingRemainder(dividingBy: 360.0)
     }
 }
 

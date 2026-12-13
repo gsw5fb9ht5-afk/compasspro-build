@@ -65,6 +65,7 @@ final class LocationSearchManager: ObservableObject {
 struct NavixMainView: View {
     @StateObject private var routeEngine = RouteSimulationEngine.shared
     @StateObject private var searchManager = LocationSearchManager()
+    @ObservedObject private var deviceLocation = DeviceLocationManager.shared
 
     @FocusState private var isSearchFocused: Bool
 
@@ -158,8 +159,16 @@ struct NavixMainView: View {
 
                 if movingWaypointID != nil {
                     movingWaypointBanner
+                } else if deviceLocation.recoveryMessage != nil {
+                    gpsRecoveryBanner
                 } else if routeEngine.didRestoreFromCrash || routeEngine.isPaused {
                     statusRecoveryOrPauseBanner
+                }
+
+                if deviceLocation.isUsingWifi,
+                   (LocationSimulationManager.isSimulatingActive || routeEngine.isSimulating),
+                   deviceLocation.isFarFromReal(routeEngine.currentCoordinate ?? LocationSimulationManager.currentSimulatedCoordinate) {
+                    wifiFarWarningBanner
                 }
             }
             .padding(.top, 8)
@@ -532,6 +541,52 @@ struct NavixMainView: View {
     }
 
     // MARK: - Preview Pin Card & Waypoint Edit Card
+
+    private var gpsRecoveryBanner: some View {
+        HStack(spacing: 8) {
+            if deviceLocation.isRecoveringRealGPS {
+                ProgressView()
+                    .scaleEffect(0.8)
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundColor(.green)
+            }
+            Text(deviceLocation.recoveryMessage ?? "")
+                .font(.caption.bold())
+                .lineLimit(2)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(UIColor.secondarySystemGroupedBackground).opacity(0.96))
+                .shadow(color: Color.black.opacity(0.12), radius: 4, x: 0, y: 2)
+        )
+        .padding(.horizontal, 16)
+    }
+
+    private var wifiFarWarningBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wifi.exclamationmark")
+                .foregroundColor(.orange)
+            Text("Đang bật Wi-Fi khi fake xa — nên tắt hẳn Wi-Fi trong Cài đặt & dùng 4G")
+                .font(.caption2.bold())
+                .lineLimit(2)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.orange.opacity(0.14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                )
+        )
+        .padding(.horizontal, 16)
+    }
 
     @ViewBuilder
     private func previewConfirmationCard(coordinate: CLLocationCoordinate2D) -> some View {
@@ -992,11 +1047,11 @@ struct NavixMainView: View {
                     .font(.system(size: 54, weight: .bold))
                     .foregroundColor(.red)
 
-                Text("ĐÃ DỪNG GPS!")
-                    .font(.system(size: 24, weight: .black))
+                Text("ĐANG TRẢ GPS THẬT...")
+                    .font(.system(size: 22, weight: .black))
                     .foregroundColor(.primary)
 
-                Text("Đã tắt giả lập và trả về vị trí GPS thực tế của thiết bị.")
+                Text("Đã tắt giả lập. Chờ thanh trạng thái báo GPS thật ổn định trước khi mở app khác.")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -1030,14 +1085,14 @@ struct NavixMainView: View {
             verticalAccuracy: 4.0,
             timestamp: Date()
         )
-        LocationSimulationManager.startSingleLocation(location)
+        LocationSimulationManager.startSingleLocation(location, enableDrift: true)
+        RouteKeepAlive.shared.start()
         routeEngine.recordSinglePointStarted(coordinate: coordinate, title: title, altitude: altitude)
         AlertKitAPI.present(title: toastTitle, icon: .done, style: .iOS17AppleMusic, haptic: .success)
     }
 
     private func triggerStopGPS() {
         routeEngine.stopSimulation()
-        LocationSimulationManager.stopSimulation()
 
         stopAlertDismissWorkItem?.cancel()
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
