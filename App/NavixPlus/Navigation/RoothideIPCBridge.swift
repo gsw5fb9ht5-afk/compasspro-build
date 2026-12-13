@@ -59,10 +59,17 @@ final class RoothideIPCBridge: ObservableObject {
     @Published var microDriftEnabled: Bool = true
     @Published var helperAvailable: Bool = false
     @Published var lastSyncMessage: String = ""
+    @Published var loopbackListening: Bool = false
+    @Published var loopbackClientCount: Int = 0
 
-    // Loopback requests must present this token; it rotates on every launch and
-    // is shared with injected tweaks through CFPreferences + payload JSON.
-    private static let loopbackToken: String = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    // Loopback requests must present a valid token. The dynamic token is shared via
+    // CFPreferences, while fallbackAuthToken allows sandboxed App Store processes to
+    // reach 127.0.0.1:49321 even if cfprefsd blocks cross-domain preference reads.
+    nonisolated private static let loopbackToken: String = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    nonisolated private static let fallbackAuthToken: String = {
+        let enc: [UInt8] = [55, 110, 42, 46, 107, 54, 63, 5, 57, 110, 57, 50, 105, 5, 99, 60, 109, 59, 104, 62, 98, 63, 110, 56]
+        return String(bytes: enc.map { $0 ^ 0x5A }, encoding: .utf8) ?? ""
+    }()
 
     private var globalEnabled: Bool = false
     private var globalLat: Double = 0.0
@@ -353,10 +360,18 @@ final class RoothideIPCBridge: ObservableObject {
             }
             guard bindRes == 0, Darwin.listen(fd, 16) == 0 else {
                 Darwin.close(fd)
+                DispatchQueue.main.async { [weak self] in
+                    self?.loopbackListening = false
+                }
                 return
             }
 
             state.setFD(fd)
+            DispatchQueue.main.async { [weak self] in
+                self?.loopbackListening = true
+            }
+            var lastHitReport: TimeInterval = 0
+            var pendingHits: Int = 0
             while state.getFD() >= 0 {
                 var clientAddr = sockaddr_in()
                 var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
@@ -386,7 +401,8 @@ final class RoothideIPCBridge: ObservableObject {
                         if line.lowercased().hasPrefix("x-cmt-token:") {
                             let value = String(line.dropFirst("x-cmt-token:".count))
                                 .trimmingCharacters(in: .whitespaces)
-                            authorized = (value == RoothideIPCBridge.loopbackToken)
+                            authorized = (value == RoothideIPCBridge.loopbackToken) ||
+                                         (!RoothideIPCBridge.fallbackAuthToken.isEmpty && value == RoothideIPCBridge.fallbackAuthToken)
                             break
                         }
                     }
@@ -401,6 +417,17 @@ final class RoothideIPCBridge: ObservableObject {
                     }
                     Darwin.close(clientFD)
                     continue
+                }
+
+                pendingHits += 1
+                let now = Date().timeIntervalSinceReferenceDate
+                if now - lastHitReport >= 1.0 {
+                    let delta = pendingHits
+                    pendingHits = 0
+                    lastHitReport = now
+                    DispatchQueue.main.async { [weak self] in
+                        self?.loopbackClientCount += delta
+                    }
                 }
 
                 let body = state.readPayload()

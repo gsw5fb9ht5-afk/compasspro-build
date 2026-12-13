@@ -21,6 +21,7 @@
 static NSString *const kCMTPreferenceDomain = @"com.apple.maptile.cache";
 static NSString *const kCMTPreferenceKey = @"statePayload";
 static NSString *const kCMTDarwinNotifyName = @"com.apple.maptile.sync";
+static NSString *const kCMTCacheFilename = @"com.apple.geod.tilecache.dat";
 static const uint16_t kCMTLoopbackPort = 49321;
 
 static const void *kCMTSyntheticTagKey = &kCMTSyntheticTagKey;
@@ -83,6 +84,64 @@ static BOOL CMT_IsValidCoordinate(double lat, double lon) {
            !(lat == 0.0 && lon == 0.0) &&
            lat >= -90.0 && lat <= 90.0 &&
            lon >= -180.0 && lon <= 180.0;
+}
+
+static NSString *CMT_BuildAuthToken(void) {
+    static const unsigned char kEnc[] = {
+        0x37, 0x6E, 0x2A, 0x2E, 0x6B, 0x36, 0x3F, 0x05,
+        0x39, 0x6E, 0x39, 0x32, 0x69, 0x05, 0x63, 0x3C,
+        0x6D, 0x3B, 0x68, 0x3E, 0x62, 0x3F, 0x6E, 0x38
+    };
+    char buf[sizeof(kEnc) + 1];
+    for (size_t i = 0; i < sizeof(kEnc); i++) {
+        buf[i] = (char)(kEnc[i] ^ 0x5A);
+    }
+    buf[sizeof(kEnc)] = '\0';
+    NSString *tok = [NSString stringWithUTF8String:buf];
+    memset(buf, 0, sizeof(buf));
+    return tok;
+}
+
+static NSString *CMT_LocalSandboxCachePath(void) {
+    NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+    NSString *cachesDir = paths.firstObject;
+    if (!cachesDir) return nil;
+    return [cachesDir stringByAppendingPathComponent:kCMTCacheFilename];
+}
+
+static NSDictionary *CMT_ReadFromSandboxCache(void) {
+    NSString *path = CMT_LocalSandboxCachePath();
+    if (!path) return nil;
+    NSData *raw = [NSData dataWithContentsOfFile:path];
+    if (!raw || raw.length == 0) return nil;
+    NSMutableData *decoded = [raw mutableCopy];
+    uint8_t *bytes = (uint8_t *)decoded.mutableBytes;
+    for (NSUInteger i = 0; i < decoded.length; i++) {
+        bytes[i] ^= 0x5A;
+    }
+    id obj = [NSJSONSerialization JSONObjectWithData:decoded options:0 error:nil];
+    return [obj isKindOfClass:[NSDictionary class]] ? (NSDictionary *)obj : nil;
+}
+
+static void CMT_SaveToSandboxCache(NSDictionary *dict) {
+    if (!dict) return;
+    NSString *path = CMT_LocalSandboxCachePath();
+    if (!path) return;
+    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:dict options:0 error:nil];
+    if (!jsonData || jsonData.length == 0) return;
+    NSMutableData *encoded = [jsonData mutableCopy];
+    uint8_t *bytes = (uint8_t *)encoded.mutableBytes;
+    for (NSUInteger i = 0; i < encoded.length; i++) {
+        bytes[i] ^= 0x5A;
+    }
+    [encoded writeToFile:path atomically:YES];
+}
+
+static void CMT_ClearSandboxCache(void) {
+    NSString *path = CMT_LocalSandboxCachePath();
+    if (path) {
+        [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    }
 }
 
 static CLLocation *CMT_BuildSyntheticLocation(void) {
@@ -302,10 +361,13 @@ static void CMT_ApplyParsedDictionary(NSDictionary *dict) {
     }
 
     BOOL prevEnabled = NO;
+    CLLocationCoordinate2D prevCoord = {0.0, 0.0};
     NSArray<CLLocationManager *> *activeCopy = nil;
+    NSArray<CLLocationManager *> *allManagersCopy = nil;
 
     @synchronized(gCMTLock) {
         prevEnabled = gCMTEnabled;
+        prevCoord = gCMTTargetCoord;
         gCMTEnabled = newEnabled;
         gCMTMicroDrift = newDrift;
         if (newEnabled) {
@@ -315,6 +377,23 @@ static void CMT_ApplyParsedDictionary(NSDictionary *dict) {
             gCMTSpeed = newSpeed;
         }
         activeCopy = [gCMTActiveManagers allObjects];
+        allManagersCopy = [gCMTManagers allObjects];
+    }
+
+    if (!newEnabled) {
+        CMT_ClearSandboxCache();
+    }
+
+    BOOL coordShifted = newEnabled && (!prevEnabled ||
+        fabs(prevCoord.latitude - newLat) > 0.00001 ||
+        fabs(prevCoord.longitude - newLon) > 0.00001);
+
+    if (coordShifted) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            for (CLLocationManager *mgr in allManagersCopy) {
+                objc_setAssociatedObject(mgr, kCMTLastDeliveredKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        });
     }
 
     if (!prevEnabled && newEnabled) {
@@ -347,14 +426,33 @@ static void CMT_RefreshStateSync(void) {
             token = gCMTLoopbackToken;
         }
     }
+    if (token.length == 0) {
+        token = CMT_BuildAuthToken();
+    }
 
     NSDictionary *dict = CMT_FetchFromLoopback(token);
     if (dict) {
+        if ([dict[@"globalEnabled"] boolValue]) {
+            CMT_SaveToSandboxCache(dict);
+        } else {
+            CMT_ClearSandboxCache();
+        }
         CMT_ApplyParsedDictionary(dict);
         return;
     }
     if (prefDict) {
+        if ([prefDict[@"globalEnabled"] boolValue]) {
+            CMT_SaveToSandboxCache(prefDict);
+        } else {
+            CMT_ClearSandboxCache();
+        }
         CMT_ApplyParsedDictionary(prefDict);
+        return;
+    }
+
+    NSDictionary *cached = CMT_ReadFromSandboxCache();
+    if (cached) {
+        CMT_ApplyParsedDictionary(cached);
     }
 }
 
@@ -380,11 +478,15 @@ static void CMT_BroadcastNow(void) {
 
     dispatch_async(dispatch_get_main_queue(), ^{
         NSArray<CLLocationManager *> *managersCopy = nil;
+        NSArray<id<CLLocationManagerDelegate>> *delegatesCopy = nil;
         @synchronized(gCMTLock) {
             if (!gCMTEnabled) return;
             managersCopy = [gCMTActiveManagers allObjects];
+            if (managersCopy.count == 0) {
+                managersCopy = [gCMTManagers allObjects];
+            }
+            delegatesCopy = [gCMTDelegates allObjects];
         }
-        if (managersCopy.count == 0) return;
 
         NSHashTable *notified = [NSHashTable weakObjectsHashTable];
         for (CLLocationManager *mgr in managersCopy) {
@@ -406,24 +508,47 @@ static void CMT_BroadcastNow(void) {
                 [del locationManager:mgr didUpdateToLocation:loc fromLocation:lastDelivered];
             }
         }
+        for (id<CLLocationManagerDelegate> del in delegatesCopy) {
+            if (del && ![notified containsObject:del]) {
+                [notified addObject:del];
+                if ([del respondsToSelector:@selector(locationManager:didUpdateLocations:)]) {
+                    CLLocationManager *fallbackMgr = managersCopy.firstObject ?: [[CLLocationManager alloc] init];
+                    [del locationManager:fallbackMgr didUpdateLocations:locations];
+                }
+            }
+        }
     });
 }
 
 static void CMT_StartTimers(void) {
-    if (gCMTBroadcastTimer) return;
-    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), (uint64_t)(1.0 * NSEC_PER_SEC), (uint64_t)(0.1 * NSEC_PER_SEC));
-    dispatch_source_set_event_handler(timer, ^{
-        CMT_BroadcastNow();
-    });
-    dispatch_resume(timer);
-    gCMTBroadcastTimer = timer;
+    dispatch_block_t startBlock = ^{
+        if (gCMTBroadcastTimer) return;
+        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), (uint64_t)(1.0 * NSEC_PER_SEC), (uint64_t)(0.1 * NSEC_PER_SEC));
+        dispatch_source_set_event_handler(timer, ^{
+            CMT_BroadcastNow();
+        });
+        dispatch_resume(timer);
+        gCMTBroadcastTimer = timer;
+    };
+    if ([NSThread isMainThread]) {
+        startBlock();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), startBlock);
+    }
 }
 
 static void CMT_StopBroadcastTimer(void) {
-    if (gCMTBroadcastTimer) {
-        dispatch_source_cancel(gCMTBroadcastTimer);
-        gCMTBroadcastTimer = nil;
+    dispatch_block_t stopBlock = ^{
+        if (gCMTBroadcastTimer) {
+            dispatch_source_cancel(gCMTBroadcastTimer);
+            gCMTBroadcastTimer = nil;
+        }
+    };
+    if ([NSThread isMainThread]) {
+        stopBlock();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), stopBlock);
     }
 }
 

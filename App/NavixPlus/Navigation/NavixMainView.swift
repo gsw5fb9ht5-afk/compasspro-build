@@ -1104,6 +1104,7 @@ struct NavixMainView: View {
             timestamp: Date()
         )
         LocationBridge.startSingleLocation(location)
+        RouteKeepAlive.shared.start()
         routeEngine.recordSinglePointStarted(coordinate: coordinate, title: title, altitude: altitude)
         AlertKitAPI.present(title: toastTitle, icon: .done, style: .iOS17AppleMusic, haptic: .success)
     }

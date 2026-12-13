@@ -186,6 +186,10 @@ struct AppSelectorView: View {
                     .foregroundColor(.blue)
             }
 
+            Text("IPC nội bộ: \(ipcBridge.loopbackListening ? "Đang bật" : "Chưa mở") • Đã kết nối \(ipcBridge.loopbackClientCount) lượt")
+                .font(.caption2)
+                .foregroundColor(ipcBridge.loopbackClientCount > 0 ? .green : .secondary)
+
             Text("Lưu ý: Sau khi mới bật một app, bấm \"Mở lại app\" 1 lần để hệ thống nạp cấu hình cho app đó.")
                 .font(.caption2)
                 .foregroundColor(.orange)
