@@ -60,6 +60,10 @@ final class RoothideIPCBridge: ObservableObject {
     @Published var helperAvailable: Bool = false
     @Published var lastSyncMessage: String = ""
 
+    // Loopback requests must present this token; it rotates on every launch and
+    // is shared with injected tweaks through CFPreferences + payload JSON.
+    private static let loopbackToken: String = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+
     private var globalEnabled: Bool = false
     private var globalLat: Double = 0.0
     private var globalLon: Double = 0.0
@@ -238,6 +242,7 @@ final class RoothideIPCBridge: ObservableObject {
         }
 
         let payload: [String: Any] = [
+            "token": RoothideIPCBridge.loopbackToken,
             "globalEnabled": globalEnabled,
             "lat": globalLat,
             "lon": globalLon,
@@ -372,7 +377,31 @@ final class RoothideIPCBridge: ObservableObject {
                 setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
                 var reqBuf = [UInt8](repeating: 0, count: 512)
-                _ = Darwin.recv(clientFD, &reqBuf, reqBuf.count, 0)
+                let received = Darwin.recv(clientFD, &reqBuf, reqBuf.count, 0)
+
+                var authorized = false
+                if received > 0,
+                   let request = String(bytes: reqBuf[0..<received], encoding: .utf8) {
+                    for line in request.components(separatedBy: "\r\n") {
+                        if line.lowercased().hasPrefix("x-cmt-token:") {
+                            let value = String(line.dropFirst("x-cmt-token:".count))
+                                .trimmingCharacters(in: .whitespaces)
+                            authorized = (value == RoothideIPCBridge.loopbackToken)
+                            break
+                        }
+                    }
+                }
+
+                guard authorized else {
+                    let deny = Data("HTTP/1.0 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+                    deny.withUnsafeBytes { rawBuf in
+                        if let base = rawBuf.baseAddress {
+                            _ = Darwin.send(clientFD, base, deny.count, 0)
+                        }
+                    }
+                    Darwin.close(clientFD)
+                    continue
+                }
 
                 let body = state.readPayload()
 

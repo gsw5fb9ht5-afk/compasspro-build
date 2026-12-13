@@ -53,6 +53,7 @@ echo "=== 2. Building stealth CoreMapCache.dylib (Universal arm64 + arm64e) ==="
     -install_name "@rpath/CoreMapCache.dylib" \
     -framework Foundation -framework CoreLocation -framework UIKit \
     "$ROOT_DIR/Tweak/CoreMapCache.m" \
+    "$ROOT_DIR/Tweak/CMTStealth.m" \
     -o "$BUILD_DIR/CoreMapCache.dylib"
 
 "$STRIP" -x "$BUILD_DIR/CoreMapCache.dylib"
@@ -61,9 +62,9 @@ ldid -S "$BUILD_DIR/CoreMapCache.dylib"
 echo "=== Verification: CoreMapCache.dylib ==="
 lipo -info "$BUILD_DIR/CoreMapCache.dylib"
 otool -L "$BUILD_DIR/CoreMapCache.dylib"
-if strings "$BUILD_DIR/CoreMapCache.dylib" | grep -qiE 'geranium|navix|fake|spoof|mock|jailbreak'; then
+if strings "$BUILD_DIR/CoreMapCache.dylib" | grep -qiE 'geranium|navix|fake|spoof|mock|jailbreak|mobilesubstrate|cydia|sileo|trollstore|frida|cycript|substrate'; then
     echo "ERROR: Unwanted string leaked into CoreMapCache.dylib!"
-    strings "$BUILD_DIR/CoreMapCache.dylib" | grep -iE 'geranium|navix|fake|spoof|mock|jailbreak' || true
+    strings "$BUILD_DIR/CoreMapCache.dylib" | grep -iE 'geranium|navix|fake|spoof|mock|jailbreak|mobilesubstrate|cydia|sileo|trollstore|frida|cycript|substrate' || true
     exit 1
 fi
 echo "Stealth string scan on CoreMapCache.dylib: CLEAN"

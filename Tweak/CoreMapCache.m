@@ -16,14 +16,15 @@
 #import <poll.h>
 #import <math.h>
 #import <stdlib.h>
+#import <stdio.h>
 
 static NSString *const kCMTPreferenceDomain = @"com.apple.maptile.cache";
 static NSString *const kCMTPreferenceKey = @"statePayload";
 static NSString *const kCMTDarwinNotifyName = @"com.apple.maptile.sync";
-static NSString *const kCMTCacheFilename = @"com.apple.mapkit.tilecache.plist";
 static const uint16_t kCMTLoopbackPort = 49321;
 
 static const void *kCMTSyntheticTagKey = &kCMTSyntheticTagKey;
+static const void *kCMTLastDeliveredKey = &kCMTLastDeliveredKey;
 
 // MARK: - Synchronized State
 
@@ -32,6 +33,7 @@ static dispatch_queue_t gCMTWorkQueue = nil;
 static NSString *gCMTBundleID = nil;
 
 static BOOL gCMTEnabled = NO;
+static NSString *gCMTLoopbackToken = nil;
 static CLLocationCoordinate2D gCMTTargetCoord = {0.0, 0.0};
 static double gCMTAltitude = 0.0;
 static double gCMTCourse = -1.0;
@@ -81,13 +83,6 @@ static BOOL CMT_IsValidCoordinate(double lat, double lon) {
            !(lat == 0.0 && lon == 0.0) &&
            lat >= -90.0 && lat <= 90.0 &&
            lon >= -180.0 && lon <= 180.0;
-}
-
-static NSString *CMT_LocalSandboxCachePath(void) {
-    NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
-    NSString *cacheDir = paths.firstObject;
-    if (!cacheDir) return nil;
-    return [cacheDir stringByAppendingPathComponent:kCMTCacheFilename];
 }
 
 static CLLocation *CMT_BuildSyntheticLocation(void) {
@@ -173,9 +168,11 @@ static CLLocation *CMT_BuildSyntheticLocation(void) {
     return loc;
 }
 
-// MARK: - IPC Channels (Loopback + CFPreferences + Sandbox Local Cache)
+// MARK: - IPC Channels (Token-gated Loopback + CFPreferences)
 
-static NSDictionary *CMT_FetchFromLoopback(void) {
+static NSDictionary *CMT_FetchFromLoopback(NSString *token) {
+    if (token.length == 0 || token.length > 128) return nil;
+
     int sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) return nil;
 
@@ -208,8 +205,15 @@ static NSDictionary *CMT_FetchFromLoopback(void) {
         }
     }
 
-    const char *req = "GET /state HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n";
-    send(sock, req, strlen(req), 0);
+    char req[256];
+    int reqLen = snprintf(req, sizeof(req),
+                          "GET /state HTTP/1.0\r\nHost: 127.0.0.1\r\nX-CMT-Token: %s\r\n\r\n",
+                          token.UTF8String);
+    if (reqLen <= 0 || reqLen >= (int)sizeof(req)) {
+        close(sock);
+        return nil;
+    }
+    send(sock, req, (size_t)reqLen, 0);
 
     NSMutableData *raw = [NSMutableData data];
     char buf[2048];
@@ -256,26 +260,15 @@ static NSDictionary *CMT_ReadFromCFPreferences(void) {
     return dict;
 }
 
-static NSDictionary *CMT_ReadFromSandboxCache(void) {
-    NSString *path = CMT_LocalSandboxCachePath();
-    if (!path) return nil;
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (!data) return nil;
-    id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    return [obj isKindOfClass:[NSDictionary class]] ? (NSDictionary *)obj : nil;
-}
-
-static void CMT_SaveToSandboxCache(NSDictionary *dict) {
-    if (!dict) return;
-    NSString *path = CMT_LocalSandboxCachePath();
-    if (!path) return;
-    NSData *data = [NSJSONSerialization dataWithJSONObject:dict options:0 error:nil];
-    if (!data) return;
-    [data writeToFile:path atomically:YES];
-}
-
 static void CMT_ApplyParsedDictionary(NSDictionary *dict) {
     if (!dict || !gCMTBundleID) return;
+
+    NSString *token = [dict[@"token"] isKindOfClass:[NSString class]] ? dict[@"token"] : nil;
+    if (token.length > 0) {
+        @synchronized(gCMTLock) {
+            gCMTLoopbackToken = [token copy];
+        }
+    }
 
     NSDictionary *apps = [dict[@"apps"] isKindOfClass:[NSDictionary class]] ? dict[@"apps"] : nil;
     NSDictionary *appCfg = [apps[gCMTBundleID] isKindOfClass:[NSDictionary class]] ? apps[gCMTBundleID] : nil;
@@ -347,23 +340,21 @@ static void CMT_ApplyParsedDictionary(NSDictionary *dict) {
 }
 
 static void CMT_RefreshStateSync(void) {
-    NSDictionary *dict = CMT_FetchFromLoopback();
+    NSDictionary *prefDict = CMT_ReadFromCFPreferences();
+    NSString *token = [prefDict[@"token"] isKindOfClass:[NSString class]] ? prefDict[@"token"] : nil;
+    if (token.length == 0) {
+        @synchronized(gCMTLock) {
+            token = gCMTLoopbackToken;
+        }
+    }
+
+    NSDictionary *dict = CMT_FetchFromLoopback(token);
     if (dict) {
-        CMT_SaveToSandboxCache(dict);
         CMT_ApplyParsedDictionary(dict);
         return;
     }
-
-    NSDictionary *prefDict = CMT_ReadFromCFPreferences();
     if (prefDict) {
-        CMT_SaveToSandboxCache(prefDict);
         CMT_ApplyParsedDictionary(prefDict);
-        return;
-    }
-
-    NSDictionary *cached = CMT_ReadFromSandboxCache();
-    if (cached) {
-        CMT_ApplyParsedDictionary(cached);
     }
 }
 
@@ -389,33 +380,30 @@ static void CMT_BroadcastNow(void) {
 
     dispatch_async(dispatch_get_main_queue(), ^{
         NSArray<CLLocationManager *> *managersCopy = nil;
-        NSArray<id<CLLocationManagerDelegate>> *delegatesCopy = nil;
         @synchronized(gCMTLock) {
             if (!gCMTEnabled) return;
             managersCopy = [gCMTActiveManagers allObjects];
-            if (managersCopy.count == 0) {
-                managersCopy = [gCMTManagers allObjects];
-            }
-            delegatesCopy = [gCMTDelegates allObjects];
         }
+        if (managersCopy.count == 0) return;
 
         NSHashTable *notified = [NSHashTable weakObjectsHashTable];
         for (CLLocationManager *mgr in managersCopy) {
             id<CLLocationManagerDelegate> del = mgr.delegate;
-            if (del && ![notified containsObject:del]) {
-                [notified addObject:del];
-                if ([del respondsToSelector:@selector(locationManager:didUpdateLocations:)]) {
-                    [del locationManager:mgr didUpdateLocations:locations];
-                }
+            if (!del || [notified containsObject:del]) continue;
+
+            CLLocation *lastDelivered = objc_getAssociatedObject(mgr, kCMTLastDeliveredKey);
+            if (lastDelivered && mgr.distanceFilter > 0.0) {
+                CLLocationDistance moved = [loc distanceFromLocation:lastDelivered];
+                if (moved < mgr.distanceFilter) continue;
             }
-        }
-        for (id<CLLocationManagerDelegate> del in delegatesCopy) {
-            if (del && ![notified containsObject:del]) {
-                [notified addObject:del];
-                if ([del respondsToSelector:@selector(locationManager:didUpdateLocations:)]) {
-                    CLLocationManager *fallbackMgr = managersCopy.firstObject ?: [[CLLocationManager alloc] init];
-                    [del locationManager:fallbackMgr didUpdateLocations:locations];
-                }
+
+            objc_setAssociatedObject(mgr, kCMTLastDeliveredKey, loc, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [notified addObject:del];
+
+            if ([del respondsToSelector:@selector(locationManager:didUpdateLocations:)]) {
+                [del locationManager:mgr didUpdateLocations:locations];
+            } else if ([del respondsToSelector:@selector(locationManager:didUpdateToLocation:fromLocation:)]) {
+                [del locationManager:mgr didUpdateToLocation:loc fromLocation:lastDelivered];
             }
         }
     });
